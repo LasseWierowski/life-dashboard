@@ -48,3 +48,5 @@ export async function destroySession() {
   if (token) await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
   store.delete(SESSION_COOKIE);
 }
+
+export const safeNext = (v: unknown) => (typeof v === "string" && v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") ? v : "/");

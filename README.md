@@ -14,6 +14,8 @@ Internet ──443/80──▶ caddy (Let's Encrypt, Reverse Proxy)
                         │
                         ▼
                      db (Postgres 19 + pgvector, nur intern)
+                        ▲
+                     worker (pg-boss: Erinnerungen, Briefing → Telegram)
 ```
 
 - **Stack:** Next.js (App Router, TypeScript), Drizzle ORM, PostgreSQL mit pgvector, Caddy
@@ -22,6 +24,9 @@ Internet ──443/80──▶ caddy (Let's Encrypt, Reverse Proxy)
   Sessions: zufälliges Token im Cookie `ld_session` (httpOnly, Secure, SameSite=Lax, 30 Tage), in der DB nur der SHA-256-Hash.
   Rate-Limit: 5 Fehlversuche in 15 min pro IP oder Benutzername → Sperre (`login_attempts`).
 - **Schutz:** `src/proxy.ts` leitet ohne Session-Cookie auf `/login` um; `src/app/(app)/layout.tsx` prüft die Session gegen die DB.
+- **MCP:** `/mcp` (Streamable HTTP, stateless, JSON-Antworten), 14 Tools. Auth per Bearer-Token: OAuth 2.1 (für claude.ai) oder statisches Token (Claude Code/Desktop).
+- **Worker:** eigener Container aus demselben Image (`scripts/worker.mjs`), pg-boss-Cron in Europe/Berlin.
+- **Audit:** jede Änderung (UI, MCP, System) landet in `audit_log`.
 - **Migrationen:** `drizzle/` (0000 aktiviert `vector`). Laufen automatisch beim Start des `app`-Containers.
 
 ## Struktur
@@ -30,9 +35,18 @@ Internet ──443/80──▶ caddy (Let's Encrypt, Reverse Proxy)
 src/app/(app)/      geschützte Seiten: Heute, Aufgaben, Kalender, Essen, Wissen, Goals
 src/app/login/      Login-Seite + Server Actions (login/logout)
 src/db/             Drizzle-Schema + Client
+src/app/(app)/actions.ts   Server Actions für Aufgaben/Projekte/Termine
+src/app/mcp/        MCP-Endpunkt
+src/app/oauth/      OAuth: authorize (Zustimmungsseite), token, register (DCR), revoke
+src/app/.well-known/  Protected-Resource- und Authorization-Server-Metadata
 src/lib/auth.ts     Sessions
-scripts/            migrate.ts, create-user.ts (im Image als scripts/*.mjs gebündelt)
-ops/                Backup-Script + systemd-Timer
+src/lib/services.ts Fachlogik (geteilt von UI, MCP, Worker) inkl. audit_log
+src/lib/mcp.ts      MCP-Tools
+src/lib/time.ts     Zeitzonen-Helfer (Europe/Berlin)
+src/lib/tokens.ts   Bearer-/OAuth-Tokens (nur SHA-256-Hash in der DB)
+src/lib/telegram.ts Telegram-Versand + notifications-Protokoll
+scripts/            migrate, create-user, create-token, telegram, worker (im Image als scripts/*.mjs gebündelt)
+ops/                deploy.sh, telegram-setup.sh, Backup-Script + systemd-Timer
 ```
 
 ## Lokal entwickeln
@@ -53,10 +67,7 @@ Server: `ssh life-dashboard` (Hetzner, Ubuntu 26.04), App liegt in `/opt/life-da
 Die `.env` existiert nur auf dem Server (chmod 600) und wird beim rsync nicht überschrieben.
 
 ```bash
-rsync -az --delete --exclude node_modules --exclude .next --exclude dist-scripts --exclude .git \
-  --exclude .env --exclude .credentials --exclude .DS_Store --exclude tsconfig.tsbuildinfo \
-  ./ life-dashboard:/opt/life-dashboard/
-ssh life-dashboard 'cd /opt/life-dashboard && docker compose up -d --build'
+./ops/deploy.sh   # rsync + docker compose up -d --build
 ```
 
 Nutzer anlegen bzw. Passwort + TOTP neu setzen (Ausgabe ist JSON mit Zugangsdaten → direkt in eine Datei):
@@ -64,6 +75,51 @@ Nutzer anlegen bzw. Passwort + TOTP neu setzen (Ausgabe ist JSON mit Zugangsdate
 ```bash
 ssh life-dashboard 'cd /opt/life-dashboard && docker compose exec -T app node scripts/create-user.mjs lasse --reset' > .credentials/lasse.json
 ```
+
+## MCP verbinden
+
+**claude.ai (Custom Connector, OAuth):** Einstellungen → Connectors → „Custom Connector hinzufügen“,
+URL `https://5-222-94-90.sslip.io/mcp`, Client-ID/Secret leer lassen. claude.ai registriert sich selbst (DCR),
+danach öffnet sich die Zustimmungsseite (Login mit Passwort + 2FA, dann „Erlauben“).
+Access-Tokens gelten 1 h, Refresh-Tokens 60 Tage (rotierend). Widerrufen: Connector in claude.ai entfernen
+oder in der DB `UPDATE api_tokens SET revoked_at = now() WHERE client_id = '…'`.
+
+**Claude Code / Desktop (statisches Token):**
+
+```bash
+claude mcp add --transport http --scope user life-dashboard https://5-222-94-90.sslip.io/mcp \
+  --header "Authorization: Bearer $(cat ~/dev/life-dashboard/.credentials/mcp-token.txt)"
+```
+
+Token erzeugen/widerrufen:
+
+```bash
+ssh life-dashboard 'cd /opt/life-dashboard && docker compose exec -T app node scripts/create-token.mjs <name>' > .credentials/mcp-token.txt
+ssh life-dashboard 'cd /opt/life-dashboard && docker compose exec -T app node scripts/create-token.mjs --revoke <name>'
+```
+
+Tools: `today_overview`, `task_create|update|complete|list`, `project_create|list`, `event_create|update|list`
+(`event_update` mit `delete: true` löscht), `reminder_set`, `goal_create|list|update`.
+Zeitangaben ohne Offset gelten als Europe/Berlin.
+
+## Telegram
+
+1. Bot bei @BotFather anlegen, Token in `.credentials/telegram-token.txt` speichern.
+2. `./ops/telegram-setup.sh` ausführen: überträgt den Token in die Server-`.env`, startet den Worker neu und
+   zeigt einen Einmal-Link `https://t.me/<bot>?start=<code>`. Link öffnen, „Starten“ tippen → Chat ist verknüpft,
+   Testnachricht kommt. Der Bot schreibt nur an diese Chat-ID (gespeichert in `settings`), eingehende Nachrichten
+   werden nicht verarbeitet.
+
+Jobs (Worker, Europe/Berlin):
+
+| Job | Zeit | Inhalt |
+|-----|------|--------|
+| `reminders-tick` | jede Minute | fällige `reminders`; Ruhezeit 22–7 Uhr nur Termin-Erinnerungen, Rest wartet bis 7 Uhr |
+| `morning-briefing` | 07:30 | Termine heute + fällige/überfällige Aufgaben |
+| `overdue-check` | 18:00 | überfällige Aufgaben (nur wenn welche da sind) |
+
+Einmalig auslösen: `docker compose exec worker node scripts/worker.mjs --run morning-briefing`.
+Testnachricht: `docker compose exec worker node scripts/telegram.mjs test`. Alle Nachrichten stehen in `notifications`.
 
 ## Backup & Restore
 

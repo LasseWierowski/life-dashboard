@@ -7,7 +7,7 @@ import { verify as verifyPassword } from "@node-rs/argon2";
 import { verify as verifyTotp } from "otplib";
 import { db } from "@/db";
 import { loginAttempts, sessions, users } from "@/db/schema";
-import { createSession, destroySession } from "@/lib/auth";
+import { createSession, destroySession, safeNext } from "@/lib/auth";
 
 const MAX_FAILURES = 5;
 const WINDOW_MS = 15 * 60 * 1000;
@@ -52,7 +52,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await db.delete(loginAttempts).where(lt(loginAttempts.createdAt, new Date(Date.now() - 30 * 24 * 3600 * 1000)));
   await createSession(user.id);
-  redirect("/");
+  redirect(safeNext(formData.get("next")));
 }
 
 export async function logout() {

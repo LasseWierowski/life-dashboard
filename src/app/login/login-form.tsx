@@ -3,10 +3,11 @@
 import { useActionState } from "react";
 import { login, type LoginState } from "./actions";
 
-export function LoginForm() {
+export function LoginForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, {});
   return (
     <form action={action}>
+      <input type="hidden" name="next" value={next} />
       <div className="field">
         <label htmlFor="username">Benutzername</label>
         <input className="input" id="username" name="username" autoComplete="username" autoCapitalize="none" required />

@@ -5,23 +5,27 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "build:scripts": "esbuild scripts/migrate.ts scripts/create-user.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist-scripts --out-extension:.js=.mjs --external:@node-rs/argon2 --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
+    "build:scripts": "esbuild scripts/migrate.ts scripts/create-user.ts scripts/create-token.ts scripts/telegram.ts scripts/worker.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist-scripts --out-extension:.js=.mjs --external:@node-rs/argon2 --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
     "start": "next start",
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
-    "create-user": "tsx scripts/create-user.ts"
+    "create-user": "tsx scripts/create-user.ts",
+    "worker": "tsx scripts/worker.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@node-rs/argon2": "^2.2.2",
     "drizzle-orm": "^0.45.4",
     "geist": "^1.10.0",
     "next": "16.5.1",
     "otplib": "^13.6.0",
+    "pg-boss": "^12.41.0",
     "postgres": "^4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20",

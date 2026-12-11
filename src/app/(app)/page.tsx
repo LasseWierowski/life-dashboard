@@ -1,5 +1,9 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { logout } from "@/app/login/actions";
+import { EventRow } from "@/components/events";
+import { TaskRow } from "@/components/tasks";
+import { todayOverview } from "@/lib/services";
 
 function greeting(hour: number) {
   if (hour < 5) return "Gute Nacht";
@@ -10,6 +14,8 @@ function greeting(hour: number) {
 
 export default async function TodayPage() {
   const user = await requireUser();
+  const today = await todayOverview();
+  const tasks = [...today.overdue, ...today.dueToday];
   const now = new Date();
   const tz = "Europe/Berlin";
   const hour = Number(new Intl.DateTimeFormat("de-DE", { hour: "numeric", hour12: false, timeZone: tz }).format(now));
@@ -20,7 +26,32 @@ export default async function TodayPage() {
     <>
       <h1 className="page-title">{greeting(hour)}, {name}</h1>
       <p className="page-sub">{date}</p>
-      <div className="card muted">Hier erscheint bald dein Tagesüberblick.</div>
+      <section className="section">
+        <h2 className="section-title">Termine heute</h2>
+        {today.events.length ? (
+          <ul className="list card">
+            {today.events.map((e) => (
+              <EventRow key={e.id} event={e} />
+            ))}
+          </ul>
+        ) : (
+          <p className="card muted">Keine Termine heute.</p>
+        )}
+      </section>
+      <section className="section">
+        <h2 className="section-title">Fällige Aufgaben</h2>
+        {tasks.length ? (
+          <ul className="list card">
+            {tasks.map((t) => (
+              <TaskRow key={t.id} task={t} />
+            ))}
+          </ul>
+        ) : (
+          <p className="card muted">
+            Nichts fällig. <Link href="/aufgaben">Alle Aufgaben →</Link>
+          </p>
+        )}
+      </section>
       <form action={logout} className="mobile-only" style={{ marginTop: 24 }}>
         <button className="button-ghost" type="submit">Abmelden</button>
       </form>
