@@ -1,15 +1,18 @@
+import { ArrowLeft, Camera, ChefHat, ListPlus, Minus, Plus, Trash2, Utensils } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   addRecipeItemAction,
   deleteRecipeAction,
   logRecipeAction,
+  recipePhotoAction,
   recipeToListAction,
   removeRecipeItemAction,
   updateRecipeAction,
   updateRecipeItemAction,
 } from "@/app/(app)/essen/actions";
 import { fmt } from "@/components/nutrition";
+import { CardHead, PageHead } from "@/components/page-head";
 import * as nut from "@/lib/nutrition";
 import { listLists } from "@/lib/shopping";
 
@@ -28,24 +31,31 @@ export default async function RecipePage({ params, searchParams }: { params: Pro
 
   return (
     <>
-      <Link href="/essen#rezepte" className="back">
-        ← Essen
+      <Link href="/essen#rezepte" className="back inline-icon">
+        <ArrowLeft aria-hidden /> Essen
       </Link>
-      <h1 className="page-title">{recipe.name}</h1>
-      <p className="page-sub">
-        Pro Portion: {fmt(per.kcal)} kcal · {fmt(Math.round(per.protein))} g P · {fmt(Math.round(per.carbs))} g KH · {fmt(Math.round(per.fat))} g F
-      </p>
-
+      <PageHead
+        area="food"
+        title={recipe.name}
+        sub={`Pro Portion: ${fmt(per.kcal)} kcal · ${fmt(Math.round(per.protein))} g P · ${fmt(Math.round(per.carbs))} g KH · ${fmt(Math.round(per.fat))} g F`}
+      />
+      <div className="grid cols-main-side area-food">
+      <div className="stack-lg">
+      {recipe.imagePath && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`/api/images/${recipe.imagePath}`} alt={recipe.name} className="recipe-photo" />
+      )}
       <section className="card stack">
+        <CardHead area="food" Icon={ChefHat} title="Zutaten umrechnen" />
         <div className="scaler">
           <Link href={step(-1)} className="icon-button scaler-btn" aria-label="Eine Portion weniger">
-            −
+            <Minus aria-hidden />
           </Link>
           <span>
             <strong>{fmt(n)}</strong> Portion{n === 1 ? "" : "en"}
           </span>
           <Link href={step(1)} className="icon-button scaler-btn" aria-label="Eine Portion mehr">
-            +
+            <Plus aria-hidden />
           </Link>
         </div>
         {recipe.scaled.items.length ? (
@@ -74,15 +84,17 @@ export default async function RecipePage({ params, searchParams }: { params: Pro
               </option>
             ))}
           </select>
-          <button className="button button-small" type="submit" disabled={!recipe.items.length}>
-            Zutaten auf Einkaufsliste
+          <button className="button button-small btn-icon" type="submit" disabled={!recipe.items.length}>
+            <ListPlus aria-hidden /> Auf Einkaufsliste
           </button>
         </form>
       </section>
 
-      <section className="section">
-        <h2 className="section-title">Als Mahlzeit loggen</h2>
-        <form action={logRecipeAction} className="card inline-form">
+      </div>
+      <aside className="stack-lg">
+      <section className="card">
+        <CardHead area="food" Icon={Utensils} title="Als Mahlzeit loggen" />
+        <form action={logRecipeAction} className="inline-form">
           <input type="hidden" name="recipeId" value={id} />
           <input className="input input-grams" name="servings" inputMode="decimal" defaultValue={1} aria-label="Portionen" />
           <select className="input" name="slot" defaultValue={nut.defaultSlot()} aria-label="Mahlzeit">
@@ -98,9 +110,9 @@ export default async function RecipePage({ params, searchParams }: { params: Pro
         </form>
       </section>
 
-      <section className="section">
-        <h2 className="section-title">Zutaten für {fmt(recipe.servings)} Portion{recipe.servings === 1 ? "" : "en"}</h2>
+      <section>
         <div className="card stack">
+          <CardHead area="food" title={`Zutaten für ${fmt(recipe.servings)} Portion${recipe.servings === 1 ? "" : "en"}`} />
           {recipe.items.length > 0 && (
             <ul className="list">
               {recipe.items.map((i) => (
@@ -119,7 +131,7 @@ export default async function RecipePage({ params, searchParams }: { params: Pro
                   <form action={removeRecipeItemAction}>
                     <input type="hidden" name="id" value={i.id} />
                     <button className="icon-button" aria-label={`${i.name} entfernen`}>
-                      ×
+                      <Trash2 aria-hidden />
                     </button>
                   </form>
                 </li>
@@ -150,7 +162,27 @@ export default async function RecipePage({ params, searchParams }: { params: Pro
         </div>
       </section>
 
-      <details className="section">
+      <section className="card stack">
+        <CardHead area="food" Icon={Camera} title="Foto" />
+        <form action={recipePhotoAction} className="inline-form">
+          <input type="hidden" name="id" value={id} />
+          <input className="input" type="file" name="photo" accept="image/*" required aria-label="Foto wählen" />
+          <button className="button button-small" type="submit">
+            Hochladen
+          </button>
+        </form>
+        {recipe.imagePath && (
+          <form action={recipePhotoAction}>
+            <input type="hidden" name="id" value={id} />
+            <input type="hidden" name="remove" value="1" />
+            <button className="button-ghost danger" type="submit">
+              Foto entfernen
+            </button>
+          </form>
+        )}
+      </section>
+
+      <details>
         <summary className="section-title">Rezept bearbeiten</summary>
         <form action={updateRecipeAction} className="card stack">
           <input type="hidden" name="id" value={id} />
@@ -179,11 +211,13 @@ export default async function RecipePage({ params, searchParams }: { params: Pro
       </details>
 
       {recipe.notes && (
-        <section className="section">
-          <h2 className="section-title">Zubereitung</h2>
-          <p className="card notes">{recipe.notes}</p>
+        <section className="card">
+          <CardHead area="food" title="Zubereitung" />
+          <p className="notes">{recipe.notes}</p>
         </section>
       )}
+      </aside>
+      </div>
     </>
   );
 }

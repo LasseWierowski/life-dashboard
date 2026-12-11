@@ -1,4 +1,6 @@
+import { CommandPalette } from "@/components/command-palette";
 import { Nav } from "@/components/nav";
+import { Topbar } from "@/components/topbar";
 import { requireUser } from "@/lib/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -6,7 +8,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="shell">
       <Nav />
-      <main className="main">{children}</main>
+      <div className="content">
+        <Topbar />
+        <main className="main">{children}</main>
+      </div>
+      <CommandPalette />
     </div>
   );
 }

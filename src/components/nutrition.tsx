@@ -1,3 +1,4 @@
+import { Dumbbell, Flame, ListTodo, Plus, Scale, Zap } from "lucide-react";
 import Link from "next/link";
 import { logSuggestionAction } from "@/app/(app)/essen/actions";
 import type { Macros, todayCard, weightHistory } from "@/lib/nutrition";
@@ -72,7 +73,9 @@ export function TodayCard({ card }: { card: Card }) {
   return (
     <section className="card card-dark today-card">
       <div className="today-head">
-        <span className="today-label">Heute noch</span>
+        <span className="today-label">
+          <Flame aria-hidden /> Heute noch
+        </span>
         <Link href="/essen" className="today-link">
           Essen →
         </Link>
@@ -102,7 +105,7 @@ export function TodayCard({ card }: { card: Card }) {
                   </span>
                 </span>
                 <button className="suggestion-add" type="submit" aria-label={`${s.label} loggen`}>
-                  +
+                  <Plus aria-hidden />
                 </button>
               </form>
             </li>
@@ -112,21 +115,21 @@ export function TodayCard({ card }: { card: Card }) {
 
       <dl className="today-stats">
         <div>
-          <dt>Protein-Streak</dt>
+          <dt><Zap aria-hidden /> Protein-Streak</dt>
           <dd>
             {card.streak} {card.streak === 1 ? "Tag" : "Tage"}
           </dd>
         </div>
         <div>
-          <dt>Training</dt>
+          <dt><Dumbbell aria-hidden /> Training</dt>
           <dd>{card.training.length ? card.training.map((e) => (e.allDay ? e.title : `${e.title} ${fmtTime(e.startsAt)}`)).join(", ") : "Ruhetag"}</dd>
         </div>
         <div>
-          <dt>Gewicht</dt>
+          <dt><Scale aria-hidden /> Gewicht</dt>
           <dd>{w.latest ? `${fmt(w.latest.kg)} kg · ${w.progressPct} %` : "–"}</dd>
         </div>
         <div>
-          <dt>Aufgaben</dt>
+          <dt><ListTodo aria-hidden /> Aufgaben</dt>
           <dd>{card.tasks.total ? `${card.tasks.done}/${card.tasks.total} erledigt` : "keine fällig"}</dd>
         </div>
       </dl>

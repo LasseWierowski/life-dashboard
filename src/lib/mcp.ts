@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import * as kn from "./knowledge";
 import * as nut from "./nutrition";
 import * as svc from "./services";
 import * as shop from "./shopping";
@@ -73,7 +74,7 @@ export function createMcpServer() {
     { name: "life-dashboard", version: "1.0.0" },
     {
       instructions:
-        "Lasses Life Dashboard: Aufgaben, Projekte, Termine, Erinnerungen, Ziele, Ernährung (Lean Bulk: Mahlzeiten-Log, Rezepte, Makroziele, Gewicht) und Einkaufslisten. Zeitzone Europe/Berlin. Nährwerte von Lebensmitteln gelten je 100 g. Für Fragen wie „was steht heute an“ zuerst today_overview.",
+        "Lasses Life Dashboard: Aufgaben, Projekte, Termine, Erinnerungen, Ziele, Ernährung (Lean Bulk: Mahlzeiten-Log, Rezepte, Makroziele, Gewicht) Einkaufslisten und eine Wissensdatenbank (Notizen und Dateien, durchsuchbar mit knowledge_search). Zeitzone Europe/Berlin. Nährwerte von Lebensmitteln gelten je 100 g. Für Fragen wie „was steht heute an“ zuerst today_overview.",
     },
   );
   const actor = "mcp" as const;
@@ -82,12 +83,12 @@ export function createMcpServer() {
     "today_overview",
     {
       description:
-        "Überblick für heute: Termine, heute fällige und überfällige Aufgaben, Ernährungsstand (gegessen, Rest bis Ziel, Protein-Streak, Vorschläge) und die aktuelle Einkaufsliste mit offenen Artikeln.",
+        "Überblick für heute: Termine, heute fällige und überfällige Aufgaben, Ernährungsstand (gegessen, Rest bis Ziel, Protein-Streak, Vorschläge) die aktuelle Einkaufsliste mit offenen Artikeln und Dokumente, die in 30 Tagen ablaufen.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     async () => {
-      const [overview, card, list] = await Promise.all([svc.todayOverview(), nut.todayCard(), shop.latestList()]);
+      const [overview, card, list, expiring] = await Promise.all([svc.todayOverview(), nut.todayCard(), shop.latestList(), kn.expiringFiles(30)]);
       return ok({
         ...overview,
         nutrition: {
@@ -99,6 +100,7 @@ export function createMcpServer() {
           training: card.training.map((e) => e.title),
           weight: card.weight,
         },
+        expiring_documents: expiring.map((f) => ({ id: f.id, name: f.name, expires_at: f.expiresAt })),
         shopping_list: list && { id: list.id, name: list.name, open: list.open, open_items: list.items.filter((i) => !i.checked).map(itemOut) },
       });
     },
@@ -564,6 +566,129 @@ export function createMcpServer() {
       const res = await shop.recipeToShoppingList(actor, a.recipe_id, a.servings, a.list_id);
       return ok({ recipe: res.recipe, servings: res.servings, list: await shop.getList(res.listId) });
     },
+  );
+
+  // Wissen
+
+  const tagList = z.array(z.string()).describe("Tags, klein geschrieben, ohne #");
+  const kFilter = {
+    tag: z.string().optional(),
+    folder: z.string().optional(),
+    goal_id: z.number().int().optional(),
+  };
+
+  server.registerTool(
+    "knowledge_add",
+    {
+      description: "Notiz in der Wissensdatenbank anlegen (Markdown). Wird automatisch für die Suche indexiert.",
+      inputSchema: {
+        title: z.string().min(1),
+        body: z.string().describe("Inhalt in Markdown"),
+        tags: tagList.optional(),
+        folder: z.string().nullish().describe("Ordner, z. B. Uni, Finanzen, Gesundheit"),
+        goal_id: z.number().int().nullish(),
+        source: z.string().nullish().describe("Herkunft, z. B. URL"),
+      },
+    },
+    async (a) => ok(await kn.createNote(actor, { title: a.title, body: a.body, tags: a.tags, folder: a.folder, goalId: a.goal_id, source: a.source })),
+  );
+
+  server.registerTool(
+    "knowledge_search",
+    {
+      description:
+        "Wissensdatenbank durchsuchen (Notizen und Dateiinhalte). Hybrid: Volltext (deutsch) plus semantische Vektorsuche, sobald Mistral eingerichtet ist (Feld mode). Liefert Treffer mit type, id, Titel und Ausschnitt; Details mit knowledge_get bzw. file_get.",
+      inputSchema: { query: z.string().min(1), type: z.enum(["note", "file"]).optional(), ...kFilter, limit: z.number().int().min(1).max(30).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => ok(await kn.searchKnowledge(a.query, { type: a.type, tag: a.tag, folder: a.folder, goalId: a.goal_id, limit: a.limit })),
+  );
+
+  server.registerTool(
+    "knowledge_get",
+    { description: "Notiz vollständig lesen.", inputSchema: { id: z.number().int() }, annotations: { readOnlyHint: true } },
+    async ({ id }) => {
+      const note = await kn.getNote(id);
+      if (!note) throw new Error("Notiz nicht gefunden");
+      return ok(note);
+    },
+  );
+
+  server.registerTool(
+    "knowledge_list",
+    { description: "Notizen auflisten (neueste zuerst), optional gefiltert.", inputSchema: { ...kFilter, limit: z.number().int().min(1).max(200).optional() }, annotations: { readOnlyHint: true } },
+    async (a) => ok(await kn.listNotes({ tag: a.tag, folder: a.folder, goalId: a.goal_id, limit: a.limit })),
+  );
+
+  server.registerTool(
+    "knowledge_update",
+    {
+      description: "Notiz ändern. Nur übergebene Felder werden geändert; tags ersetzt die Tag-Liste.",
+      inputSchema: {
+        id: z.number().int(),
+        title: z.string().min(1).optional(),
+        body: z.string().optional(),
+        tags: tagList.optional(),
+        folder: z.string().nullish(),
+        goal_id: z.number().int().nullish(),
+        source: z.string().nullish(),
+      },
+    },
+    async ({ id, goal_id, ...a }) => ok(await kn.updateNote(actor, id, { ...a, goalId: goal_id })),
+  );
+
+  server.registerTool(
+    "knowledge_delete",
+    { description: "Notiz löschen.", inputSchema: { id: z.number().int() }, annotations: { destructiveHint: true } },
+    async ({ id }) => {
+      await kn.deleteNote(actor, id);
+      return ok({ deleted: id });
+    },
+  );
+
+  server.registerTool(
+    "file_list",
+    { description: "Dateien auflisten (neueste zuerst), optional gefiltert.", inputSchema: { ...kFilter, limit: z.number().int().min(1).max(200).optional() }, annotations: { readOnlyHint: true } },
+    async (a) => ok(await kn.listFiles({ tag: a.tag, folder: a.folder, goalId: a.goal_id, limit: a.limit })),
+  );
+
+  server.registerTool(
+    "file_get",
+    {
+      description: "Metadaten einer Datei und ihren extrahierten Text (PDF/DOCX/Text direkt, Bilder und Scans per OCR, sobald Mistral eingerichtet ist).",
+      inputSchema: { id: z.number().int(), max_chars: z.number().int().min(500).max(200_000).optional().describe("Standard 30000") },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ id, max_chars }) => {
+      const f = await kn.getFile(id);
+      if (!f) throw new Error("Datei nicht gefunden");
+      const { text, ...rest } = f;
+      const meta = { ...rest, path: undefined };
+      const limit = max_chars ?? 30_000;
+      return ok({ ...meta, text: text ? text.slice(0, limit) : null, text_truncated: (text?.length ?? 0) > limit, text_length: text?.length ?? 0 });
+    },
+  );
+
+  server.registerTool(
+    "file_upload_link",
+    {
+      description:
+        "Kurzlebigen Einmal-Link zum Hochladen einer Datei erzeugen (ohne Login nutzbar, verfällt nach dem ersten Upload). Den Link dem Nutzer geben; danach mit file_list prüfen.",
+      inputSchema: { folder: z.string().optional(), tags: tagList.optional(), minutes: z.number().int().min(5).max(1440).optional().describe("Gültigkeit, Standard 30") },
+    },
+    async (a) => {
+      const { token, expiresAt } = await kn.createUploadLink(actor, a);
+      return ok({ url: `${process.env.PUBLIC_URL ?? ""}/upload/${token}`, expires_at: expiresAt });
+    },
+  );
+
+  server.registerTool(
+    "file_set_expiry",
+    {
+      description: "Ablaufdatum einer Datei setzen (z. B. Ausweis, Versicherung). 30 Tage vorher kommt eine Telegram-Erinnerung. null entfernt es.",
+      inputSchema: { id: z.number().int(), expires_at: dayStr.nullable() },
+    },
+    async (a) => ok(await kn.updateFile(actor, a.id, { expiresAt: a.expires_at })),
   );
 
   return server;

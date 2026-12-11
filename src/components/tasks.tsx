@@ -1,3 +1,4 @@
+import { Repeat } from "lucide-react";
 import Link from "next/link";
 import { toggleTaskAction } from "@/app/(app)/actions";
 import type { projects, tasks } from "@/db/schema";
@@ -8,11 +9,11 @@ type Project = typeof projects.$inferSelect;
 
 const PRIORITY = ["Keine", "Niedrig", "Mittel", "Hoch"];
 
-export function TaskRow({ task, project }: { task: Task; project?: Project }) {
+export function TaskRow({ task, project, selected }: { task: Task; project?: Project; selected?: boolean }) {
   const done = task.status === "done";
   const overdue = !done && task.dueAt && task.dueAt < new Date();
   return (
-    <li className="row">
+    <li className={selected ? "row row-selected" : "row"}>
       <form action={toggleTaskAction}>
         <input type="hidden" name="id" value={task.id} />
         <input type="hidden" name="done" value={done ? "1" : "0"} />
@@ -26,7 +27,11 @@ export function TaskRow({ task, project }: { task: Task; project?: Project }) {
         <span className="row-meta">
           {task.dueAt && <span className={overdue ? "overdue" : undefined}>{fmtShort(task.dueAt)}</span>}
           {project && <span>{project.name}</span>}
-          {task.recurrenceRule && <span>↻ {RECURRENCE_LABEL[task.recurrenceRule as Recurrence]}</span>}
+          {task.recurrenceRule && (
+            <span className="inline-icon">
+              <Repeat aria-hidden /> {RECURRENCE_LABEL[task.recurrenceRule as Recurrence]}
+            </span>
+          )}
         </span>
       </Link>
     </li>

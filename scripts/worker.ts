@@ -3,6 +3,7 @@ import { PgBoss } from "pg-boss";
 import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import { db } from "../src/db";
 import { events, reminders, tasks } from "../src/db/schema";
+import { embedPending, expiringFiles, markExpiryReminded, markIndexError, ocrPending } from "../src/lib/knowledge";
 import { nutritionDay, suggestions } from "../src/lib/nutrition";
 import { overdueTasks, todayOverview } from "../src/lib/services";
 import { notify } from "../src/lib/telegram";
@@ -93,12 +94,35 @@ async function nutritionEvening() {
   await send("nutrition", lines.join("\n"));
 }
 
+// Wissen: OCR für Bilder/Scans und Embeddings nachziehen (nur mit MISTRAL_API_KEY).
+async function knowledgeIndex() {
+  try {
+    for (let i = 0; i < 3 && (await ocrPending()); i++);
+    for (let i = 0; i < 10 && (await embedPending(64)) === 64; i++);
+  } catch (e) {
+    console.error("Indexierung:", e);
+    await markIndexError((e as Error).message.slice(0, 300));
+  }
+}
+
+async function fileExpiry() {
+  const due = (await expiringFiles(30)).filter((f) => !f.expiryRemindedAt);
+  if (!due.length) return;
+  const fmt = (d: string) => new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(d));
+  const lines = [due.length === 1 ? "Ein Dokument läuft bald ab:" : `${due.length} Dokumente laufen bald ab:`];
+  for (const f of due) lines.push(`• ${f.name} – ${fmt(f.expiresAt!)}`);
+  await send("expiry", lines.join("\n"));
+  if (!dry) await markExpiryReminded(due.map((f) => f.id));
+}
+
 const jobs: [string, string, () => Promise<void>][] = [
   ["reminders-tick", "* * * * *", sendDueReminders],
   ["morning-briefing", "30 7 * * *", morningBriefing],
   ["overdue-check", "0 18 * * *", overdueCheck],
   ["nutrition-midday", "0 14 * * *", nutritionMidday],
   ["nutrition-evening", "0 20 * * *", nutritionEvening],
+  ["knowledge-index", "* * * * *", knowledgeIndex],
+  ["file-expiry", "0 9 * * *", fileExpiry],
 ];
 
 // Einmalig ausführen, z. B. `node scripts/worker.mjs --run morning-briefing`
@@ -120,7 +144,7 @@ for (const [name, cron, fn] of jobs) {
     await fn();
   });
 }
-console.log(`Worker läuft (${jobs.map((j) => `${j[0]} "${j[1]}"`).join(", ")}, ${TZ}). Telegram ${process.env.TELEGRAM_BOT_TOKEN ? "aktiv" : "nicht konfiguriert"}.`);
+console.log(`Worker läuft (${jobs.map((j) => `${j[0]} "${j[1]}"`).join(", ")}, ${TZ}). Telegram ${process.env.TELEGRAM_BOT_TOKEN ? "aktiv" : "nicht konfiguriert"}, Mistral ${process.env.MISTRAL_API_KEY ? "aktiv" : "nicht konfiguriert"}.`);
 
 for (const sig of ["SIGTERM", "SIGINT"]) {
   process.on(sig, async () => {

@@ -1,4 +1,5 @@
-import { type AnyPgColumn, boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { type AnyPgColumn, boolean, customType, date, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, vector } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -193,6 +194,7 @@ export const foods = pgTable(
     portionG: num("portion_g"), // übliche Portion, z. B. 1 Banane = 120 g
     source: text().notNull().default("manual"), // manual | openfoodfacts
     barcode: text().unique(),
+    imagePath: text("image_path"), // relativ zu /app/uploads
     createdAt: created(),
   },
   (t) => [index("foods_name_idx").on(t.name)],
@@ -204,6 +206,7 @@ export const recipes = pgTable("recipes", {
   servings: num("servings").notNull().default(1),
   totalWeightG: num("total_weight_g"),
   notes: text(),
+  imagePath: text("image_path"),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
@@ -286,3 +289,77 @@ export const shoppingItems = pgTable(
   },
   (t) => [index("shopping_items_list_idx").on(t.listId, t.checked, t.position)],
 );
+
+// Wissen: Notizen, Dateien und ihre Textstücke (Volltext immer, Vektor sobald ein Mistral-Key da ist)
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+const tags = () => text().array().notNull().default(sql`'{}'::text[]`);
+
+export const notes = pgTable(
+  "notes",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    title: text().notNull(),
+    body: text().notNull().default(""),
+    tags: tags(),
+    folder: text(),
+    goalId: integer("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    source: text(), // z. B. URL oder „Telegram“
+    indexStatus: text("index_status").notNull().default("pending"), // pending | done | error
+    indexError: text("index_error"),
+    createdAt: created(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("notes_updated_idx").on(t.updatedAt)],
+);
+
+export const files = pgTable(
+  "files",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    name: text().notNull(),
+    mime: text().notNull(),
+    size: integer().notNull(),
+    path: text().notNull(), // relativ zu /app/uploads
+    folder: text(),
+    tags: tags(),
+    goalId: integer("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    expiresAt: date("expires_at"),
+    expiryRemindedAt: ts("expiry_reminded_at"),
+    text: text(), // extrahierter Text
+    indexStatus: text("index_status").notNull().default("pending"), // pending | done | error | none (kein Text)
+    indexError: text("index_error"),
+    createdAt: created(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("files_expires_idx").on(t.expiresAt)],
+);
+
+export const knowledgeChunks = pgTable(
+  "knowledge_chunks",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    noteId: integer("note_id").references(() => notes.id, { onDelete: "cascade" }),
+    fileId: integer("file_id").references(() => files.id, { onDelete: "cascade" }),
+    chunkIndex: integer("chunk_index").notNull(),
+    text: text().notNull(),
+    embedding: vector({ dimensions: 1024 }),
+    tsv: tsvector().generatedAlwaysAs((): ReturnType<typeof sql> => sql`to_tsvector('german', ${knowledgeChunks.text})`),
+  },
+  (t) => [
+    index("knowledge_chunks_note_idx").on(t.noteId),
+    index("knowledge_chunks_file_idx").on(t.fileId),
+    index("knowledge_chunks_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
+    index("knowledge_chunks_tsv_idx").using("gin", t.tsv),
+  ],
+);
+
+export const uploadLinks = pgTable("upload_links", {
+  tokenHash: text("token_hash").primaryKey(),
+  folder: text(),
+  tags: tags(),
+  expiresAt: ts("expires_at").notNull(),
+  usedAt: ts("used_at"),
+  fileId: integer("file_id"),
+  createdAt: created(),
+});

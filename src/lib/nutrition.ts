@@ -2,7 +2,9 @@
 import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { events, foods, mealLogs, nutritionTargets, recipeItems, recipes, settings, tasks, weights } from "@/db/schema";
+import { cacheRemoteImage, saveImage } from "./images";
 import { type Actor, audit, one } from "./services";
+import { removeUpload } from "./uploads";
 import { berlinDay, berlinParts, dayKey, parseDateInput } from "./time";
 
 export const SLOTS = ["breakfast", "lunch", "dinner", "snack"] as const;
@@ -44,6 +46,7 @@ export type FoodInput = {
   portionG?: number | null;
   source?: "manual" | "openfoodfacts";
   barcode?: string | null;
+  imagePath?: string | null;
 };
 
 export async function createFood(actor: Actor, input: FoodInput) {
@@ -73,13 +76,15 @@ type OffProduct = {
   product_name_de?: string;
   brands?: string;
   serving_quantity?: number | string;
+  image_front_small_url?: string;
+  image_front_url?: string;
   nutriments?: Record<string, number | string | undefined>;
 };
 
-const OFF_FIELDS = "code,product_name,product_name_de,brands,serving_quantity,nutriments";
+const OFF_FIELDS = "code,product_name,product_name_de,brands,serving_quantity,nutriments,image_front_small_url,image_front_url";
 const n = (v: unknown) => (v === undefined || v === null || v === "" || isNaN(Number(v)) ? null : Number(v));
 
-function fromOff(p: OffProduct): (FoodInput & { barcode: string }) | null {
+function fromOff(p: OffProduct): (FoodInput & { barcode: string; imageUrl: string | null }) | null {
   const nut = p.nutriments ?? {};
   const kj = n(nut["energy_100g"]);
   const kcal = n(nut["energy-kcal_100g"]) ?? (kj != null ? kj / 4.184 : null);
@@ -95,6 +100,7 @@ function fromOff(p: OffProduct): (FoodInput & { barcode: string }) | null {
     portionG: n(p.serving_quantity),
     source: "openfoodfacts",
     barcode: p.code,
+    imageUrl: p.image_front_url || p.image_front_small_url || null,
   };
 }
 
@@ -133,7 +139,11 @@ export async function importOffFood(actor: Actor, barcode: string) {
   if (existing) return existing;
   const p = await offProduct(barcode);
   if (!p) throw new Error(`Kein Produkt mit Nährwerten zu Barcode ${barcode} gefunden.`);
-  return createFood(actor, p);
+  const { imageUrl, ...input } = p;
+  let imagePath: string | null = null;
+  // Produktbild einmal lokal speichern; schlägt es fehl, geht es ohne Bild weiter.
+  if (imageUrl && /^https:\/\/([\w-]+\.)*openfoodfacts\.org\//.test(imageUrl)) imagePath = await cacheRemoteImage("off", barcode.replace(/\D/g, ""), imageUrl).catch(() => null);
+  return createFood(actor, { ...input, imagePath });
 }
 
 /** Lokale Treffer zuerst, dann Open Food Facts (ohne Barcodes, die schon lokal sind). */
@@ -183,7 +193,7 @@ export async function listRecipes() {
   const [all, items] = await Promise.all([db.select().from(recipes).orderBy(asc(recipes.name)), recipeRows()]);
   return all.map((r) => {
     const s = summarize(r, items.filter((i) => i.recipeId === r.id));
-    return { id: s.id, name: s.name, servings: s.servings, notes: s.notes, perServing: s.perServing, total: s.total, ingredients: s.items.length };
+    return { id: s.id, name: s.name, servings: s.servings, notes: s.notes, imagePath: s.imagePath, perServing: s.perServing, total: s.total, ingredients: s.items.length };
   });
 }
 
@@ -250,8 +260,18 @@ export async function removeRecipeItem(actor: Actor, id: number) {
   await audit(actor, "delete", "recipe_item", id);
 }
 
+export async function setRecipeImage(actor: Actor, id: number, image: Buffer | null) {
+  const recipe = one(await db.select().from(recipes).where(eq(recipes.id, id)), "Rezept");
+  const imagePath = image ? await saveImage("recipes", `${id}-${Date.now()}`, image) : null;
+  await db.update(recipes).set({ imagePath, updatedAt: new Date() }).where(eq(recipes.id, id));
+  if (recipe.imagePath) await removeUpload(recipe.imagePath);
+  await audit(actor, image ? "set_image" : "remove_image", "recipe", id);
+  return imagePath;
+}
+
 export async function deleteRecipe(actor: Actor, id: number) {
-  one(await db.delete(recipes).where(eq(recipes.id, id)).returning(), "Rezept");
+  const recipe = one(await db.delete(recipes).where(eq(recipes.id, id)).returning(), "Rezept");
+  if (recipe.imagePath) await removeUpload(recipe.imagePath);
   await audit(actor, "delete", "recipe", id);
 }
 

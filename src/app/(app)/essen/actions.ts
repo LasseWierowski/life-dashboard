@@ -169,3 +169,12 @@ export async function recipeToListAction(f: FormData) {
   refresh();
   redirect(`/einkauf/${res.listId}`);
 }
+
+export async function recipePhotoAction(f: FormData) {
+  await requireUser();
+  const id = int(f, "id")!;
+  const photo = f.get("photo");
+  if (str(f, "remove") === "1") await nut.setRecipeImage("ui", id, null);
+  else if (photo instanceof File && photo.size > 0) await nut.setRecipeImage("ui", id, Buffer.from(await photo.arrayBuffer()));
+  refresh();
+}

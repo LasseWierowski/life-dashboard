@@ -1,6 +1,9 @@
+import { ArrowLeft, Plus, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addItemAction, archiveListAction, clearCheckedAction, deleteListAction, renameListAction } from "@/app/(app)/einkauf/actions";
+import { EmptyState } from "@/components/illustrations";
+import { CardHead, PageHead } from "@/components/page-head";
 import { ItemRow } from "@/components/shopping";
 import { getList } from "@/lib/shopping";
 
@@ -12,17 +15,18 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <Link href="/einkauf" className="back">
-        ← Einkauf
+      <Link href="/einkauf" className="back inline-icon">
+        <ArrowLeft aria-hidden /> Einkauf
       </Link>
-      <h1 className="page-title">{list.name}</h1>
-      <p className="page-sub">
-        {list.archived ? "Archiviert · " : ""}
-        {open.length} offen{checked.length ? `, ${checked.length} erledigt` : ""}
-      </p>
+      <PageHead area="shop" title={list.name} sub={`${list.archived ? "Archiviert · " : ""}${open.length} offen${checked.length ? `, ${checked.length} erledigt` : ""}`} />
 
+      <div className="grid cols-main-side area-shop">
+      <aside className="stack-lg sticky-side side-first">
       {!list.archived && (
         <form action={addItemAction} className="card add-item">
+          <div className="add-item-head">
+            <CardHead area="shop" Icon={Plus} title="Artikel hinzufügen" />
+          </div>
           <input type="hidden" name="listId" value={list.id} />
           <input className="input add-item-name" name="name" placeholder="Artikel…" required autoComplete="off" aria-label="Artikel" />
           <input className="input add-item-qty" name="quantity" inputMode="decimal" placeholder="Menge" autoComplete="off" aria-label="Menge" />
@@ -43,39 +47,10 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
         </form>
       )}
 
-      <section className="section">
-        {open.length ? (
-          <ul className="list card">
-            {open.map((i, k) => (
-              <ItemRow key={i.id} item={i} first={k === 0} last={k === open.length - 1} />
-            ))}
-          </ul>
-        ) : (
-          <p className="card muted">{checked.length ? "Alles im Wagen." : "Noch keine Artikel."}</p>
-        )}
-      </section>
-
-      {checked.length > 0 && (
-        <section className="section">
-          <div className="section-head">
-            <h2 className="section-title">Erledigt</h2>
-            <form action={clearCheckedAction}>
-              <input type="hidden" name="listId" value={list.id} />
-              <button className="button-ghost" type="submit">
-                Abgehakte entfernen
-              </button>
-            </form>
-          </div>
-          <ul className="list card">
-            {checked.map((i) => (
-              <ItemRow key={i.id} item={i} />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <details className="section">
-        <summary className="section-title">Liste verwalten</summary>
+      <details>
+        <summary className="section-title inline-icon">
+          <Settings2 aria-hidden /> Liste verwalten
+        </summary>
         <div className="card stack">
           <form action={renameListAction} className="inline-form">
             <input type="hidden" name="id" value={list.id} />
@@ -99,6 +74,43 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
           </form>
         </div>
       </details>
+      </aside>
+      <div className="stack-lg">
+      <section>
+        {open.length ? (
+          <ul className="list card">
+            {open.map((i, k) => (
+              <ItemRow key={i.id} item={i} first={k === 0} last={k === open.length - 1} />
+            ))}
+          </ul>
+        ) : (
+          <div className="card">
+            <EmptyState kind="shop" title={checked.length ? "Alles im Wagen" : "Noch keine Artikel"} />
+          </div>
+        )}
+      </section>
+
+      {checked.length > 0 && (
+        <section className="section">
+          <div className="section-head">
+            <h2 className="section-title">Erledigt</h2>
+            <form action={clearCheckedAction}>
+              <input type="hidden" name="listId" value={list.id} />
+              <button className="button-ghost" type="submit">
+                Abgehakte entfernen
+              </button>
+            </form>
+          </div>
+          <ul className="list card">
+            {checked.map((i) => (
+              <ItemRow key={i.id} item={i} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      </div>
+      </div>
     </>
   );
 }

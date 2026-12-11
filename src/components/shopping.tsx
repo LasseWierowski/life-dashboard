@@ -1,6 +1,9 @@
+import { ArrowDown, ArrowUp, X } from "lucide-react";
 import Link from "next/link";
 import { moveItemAction, removeItemAction, toggleItemAction } from "@/app/(app)/einkauf/actions";
 import type { shoppingItems } from "@/db/schema";
+import { EmptyState } from "./illustrations";
+import { CardHead } from "./page-head";
 
 type Item = typeof shoppingItems.$inferSelect;
 type ListWithItems = { id: number; name: string; open: number; items: Item[] };
@@ -32,18 +35,18 @@ export function ItemRow({ item, first, last }: { item: Item; first?: boolean; la
           <form action={moveItemAction}>
             <input type="hidden" name="id" value={item.id} />
             <input type="hidden" name="dir" value="up" />
-            <button className="icon-button" aria-label="Nach oben" disabled={first}>↑</button>
+            <button className="icon-button" aria-label="Nach oben" disabled={first}><ArrowUp aria-hidden /></button>
           </form>
           <form action={moveItemAction}>
             <input type="hidden" name="id" value={item.id} />
             <input type="hidden" name="dir" value="down" />
-            <button className="icon-button" aria-label="Nach unten" disabled={last}>↓</button>
+            <button className="icon-button" aria-label="Nach unten" disabled={last}><ArrowDown aria-hidden /></button>
           </form>
         </div>
       )}
       <form action={removeItemAction}>
         <input type="hidden" name="id" value={item.id} />
-        <button className="icon-button" aria-label={`${item.name} löschen`}>×</button>
+        <button className="icon-button" aria-label={`${item.name} löschen`}><X aria-hidden /></button>
       </form>
     </li>
   );
@@ -53,21 +56,23 @@ export function ItemRow({ item, first, last }: { item: Item; first?: boolean; la
 export function ShoppingWidget({ list }: { list: ListWithItems | null }) {
   if (!list) {
     return (
-      <Link href="/einkauf" className="card widget-empty">
-        <span className="muted">Keine Einkaufsliste.</span> <span>Liste anlegen →</span>
-      </Link>
+      <section className="card area-shop">
+        <CardHead area="shop" title="Einkauf" />
+        <EmptyState kind="shop" title="Keine Einkaufsliste">
+          <Link href="/einkauf">Liste anlegen</Link>
+        </EmptyState>
+      </section>
     );
   }
   const open = list.items.filter((i) => !i.checked);
   const shown = open.slice(0, 4);
   return (
-    <div className="card widget">
-      <Link href={`/einkauf/${list.id}`} className="widget-head">
-        <span className="widget-title">{list.name}</span>
-        <span className="muted">{open.length ? `${open.length} offen →` : "alles erledigt →"}</span>
-      </Link>
-      {shown.length > 0 && (
-        <ul className="list widget-list">
+    <section className="card area-shop">
+      <CardHead area="shop" title={list.name}>
+        <Link href={`/einkauf/${list.id}`}>{open.length ? `${open.length} offen →` : "öffnen →"}</Link>
+      </CardHead>
+      {shown.length > 0 ? (
+        <ul className="list">
           {shown.map((i) => (
             <li key={i.id} className="row row-compact">
               <CheckButton item={i} />
@@ -80,12 +85,14 @@ export function ShoppingWidget({ list }: { list: ListWithItems | null }) {
             </li>
           ))}
         </ul>
+      ) : (
+        <EmptyState kind="shop" title="Alles im Wagen" />
       )}
       {open.length > shown.length && (
         <Link href={`/einkauf/${list.id}`} className="widget-more muted">
           + {open.length - shown.length} weitere
         </Link>
       )}
-    </div>
+    </section>
   );
 }

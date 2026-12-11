@@ -24,7 +24,7 @@ Internet ──443/80──▶ caddy (Let's Encrypt, Reverse Proxy)
   Sessions: zufälliges Token im Cookie `ld_session` (httpOnly, Secure, SameSite=Lax, 30 Tage), in der DB nur der SHA-256-Hash.
   Rate-Limit: 5 Fehlversuche in 15 min pro IP oder Benutzername → Sperre (`login_attempts`).
 - **Schutz:** `src/proxy.ts` leitet ohne Session-Cookie auf `/login` um; `src/app/(app)/layout.tsx` prüft die Session gegen die DB.
-- **MCP:** `/mcp` (Streamable HTTP, stateless, JSON-Antworten), 34 Tools. Auth per Bearer-Token: OAuth 2.1 (für claude.ai) oder statisches Token (Claude Code/Desktop).
+- **MCP:** `/mcp` (Streamable HTTP, stateless, JSON-Antworten), 44 Tools. Auth per Bearer-Token: OAuth 2.1 (für claude.ai) oder statisches Token (Claude Code/Desktop).
 - **Worker:** eigener Container aus demselben Image (`scripts/worker.mjs`), pg-boss-Cron in Europe/Berlin.
 - **Audit:** jede Änderung (UI, MCP, System) landet in `audit_log`.
 - **Migrationen:** `drizzle/` (0000 aktiviert `vector`). Laufen automatisch beim Start des `app`-Containers.
@@ -32,7 +32,10 @@ Internet ──443/80──▶ caddy (Let's Encrypt, Reverse Proxy)
 ## Struktur
 
 ```
-src/app/(app)/      geschützte Seiten: Heute, Aufgaben, Kalender, Essen (+ Rezepte), Einkauf, Wissen, Goals
+src/app/(app)/      geschützte Seiten: Heute, Aufgaben, Kalender, Essen (+ Rezepte), Einkauf, Wissen (Notizen, Dateien), Goals
+src/app/api/        Datei-Upload/-Download, Bilder, globale Suche, Einmal-Upload
+src/app/upload/     öffentliche Seite für Einmal-Upload-Links
+src/components/     UI; Bereichsfarben/Icons in areas.ts, Illustrationen in illustrations.tsx
 src/app/login/      Login-Seite + Server Actions (login/logout)
 src/db/             Drizzle-Schema + Client
 src/app/(app)/actions.ts   Server Actions für Aufgaben/Projekte/Termine
@@ -43,6 +46,10 @@ src/lib/auth.ts     Sessions
 src/lib/services.ts Fachlogik (geteilt von UI, MCP, Worker) inkl. audit_log
 src/lib/nutrition.ts Ernährung: Lebensmittel, Open Food Facts, Rezepte, Mahlzeiten-Log, Ziele, Gewicht, Heute-Karte
 src/lib/shopping.ts  Einkaufslisten
+src/lib/knowledge.ts Wissen: Notizen, Dateien, Chunking, hybride Suche, Upload-Links
+src/lib/mistral.ts  Mistral-API (Embeddings, OCR)
+src/lib/uploads.ts, images.ts  Upload-Volume, WebP-Verkleinerung (sharp)
+src/lib/search.ts   globale Suche (Cmd+K)
 src/lib/mcp.ts      MCP-Tools
 src/lib/time.ts     Zeitzonen-Helfer (Europe/Berlin)
 src/lib/tokens.ts   Bearer-/OAuth-Tokens (nur SHA-256-Hash in der DB)
@@ -107,7 +114,10 @@ Ernährung: `food_search` (lokal + Open Food Facts), `food_create` (manuell oder
 `weight_log`, `weight_history`,
 Einkauf: `shopping_list_create|list|get|update`, `shopping_item_add` (mehrere auf einmal, gleiche werden addiert),
 `shopping_item_check`, `shopping_item_remove`, `recipe_to_shopping_list`.
-`today_overview` enthält zusätzlich Ernährungsstand und die aktuelle Einkaufsliste (= zuletzt bearbeitete, nicht archivierte).
+Wissen: `knowledge_add|search|get|list|update|delete`, `file_list`, `file_get` (inkl. extrahiertem Text),
+`file_upload_link` (Einmal-Link, 30 min), `file_set_expiry`.
+`today_overview` enthält zusätzlich Ernährungsstand, die aktuelle Einkaufsliste (= zuletzt bearbeitete, nicht archivierte)
+und Dokumente, die in 30 Tagen ablaufen.
 Zeitangaben ohne Offset gelten als Europe/Berlin.
 
 ## Telegram
@@ -126,6 +136,8 @@ Jobs (Worker, Europe/Berlin):
 | `morning-briefing` | 07:30 | Termine heute + fällige/überfällige Aufgaben |
 | `overdue-check` | 18:00 | überfällige Aufgaben (nur wenn welche da sind) |
 | `nutrition-midday` | 14:00 | Hinweis, wenn heute < 1.000 kcal geloggt sind, mit 2 Vorschlägen |
+| `knowledge-index` | jede Minute | OCR für Bilder/Scans, Embeddings für neue Textstücke (nur mit Mistral-Key) |
+| `file-expiry` | 09:00 | Dokumente, die in ≤ 30 Tagen ablaufen (einmal pro Ablaufdatum) |
 | `nutrition-evening` | 20:00 | Rest-kcal und Protein bis zum Ziel (nur wenn noch ≥ 100 kcal oder ≥ 10 g Protein offen) |
 
 Einmalig auslösen: `docker compose exec worker node scripts/worker.mjs --run morning-briefing`
@@ -174,3 +186,26 @@ docker stop restore-test
 - Ziele in `nutrition_targets` mit `valid_from` (Start: 2.800 kcal, 144 g Protein, 75 g Fett, 385 g KH – Fett/KH sind Annahmen).
 - Gewichtsplan in `settings.weight_plan` (Start 71 kg am 01.11.2026, Ziel 80 kg, +1,3 kg/Monat), auf der Essen-Seite unter „Ziele“ änderbar.
 - Startdaten (15 Grundnahrungsmittel, 3 Rezepte) kommen aus der Migration `0003`.
+
+## Wissen
+
+- `notes` (Markdown, Tags, Ordner, Goal) und `files` (Upload bis 50 MB: PDF, DOCX, TXT, MD, Bilder) im Volume `uploads`.
+- Text wird beim Upload extrahiert (PDF: unpdf, DOCX: mammoth). Bilder und Scans ohne Text bekommen Status `ocr`
+  und werden mit Key per Mistral OCR gelesen.
+- Alles wird in `knowledge_chunks` zerlegt (~800 Tokens, ~100 Überlappung, Titel vor jedem Stück).
+  `tsv` (deutsch, generiert) für Volltext, `embedding vector(1024)` (mistral-embed, HNSW cosine) für Semantik.
+- Suche: ohne Key nur Volltext, mit Key hybrid (Reciprocal Rank Fusion aus beiden Listen).
+- Mistral einrichten: Key in `.credentials/mistral-key.txt`, dann `./ops/mistral-setup.sh`. Der Worker indexiert danach
+  automatisch alle vorhandenen Inhalte nach.
+
+## Design
+
+- Ab 1024 px: feste Seitenleiste, Kopfzeile mit Schnellerfassung (Aufgabe/Einkauf/Notiz) und Suche (Cmd/Ctrl+K), Raster bis 1400 px.
+- Jeder Bereich hat eine Akzentfarbe (`--c-tasks`, `--c-cal`, … in `globals.css`, hell und dunkel), Icons aus `lucide-react`.
+- Bilder: Rezeptfotos und Open-Food-Facts-Produktbilder werden als WebP im Volume gespeichert (`/api/images/…`, nur angemeldet).
+
+## Testumgebung
+
+Auf dem Server läuft bei Bedarf eine getrennte Kopie (eigene DB, nur `127.0.0.1:3100`):
+`/opt/ld-preview` mit `docker compose -p ldpreview -f docker-compose.yml -f /opt/ld-preview-override.yml up -d --build`.
+Browser-Tests laufen im Playwright-Container (`/opt/ld-e2e/e2e.mjs`) mit einem Testnutzer dieser Kopie.

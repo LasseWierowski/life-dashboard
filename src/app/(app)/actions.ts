@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { createNote } from "@/lib/knowledge";
 import * as svc from "@/lib/services";
+import { addItems } from "@/lib/shopping";
 import { optionalDate, parseDateInput, RECURRENCE, type Recurrence } from "@/lib/time";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -103,4 +105,30 @@ export async function deleteEventAction(f: FormData) {
   await svc.deleteEvent("ui", Number(str(f, "id")));
   refresh();
   redirect("/kalender");
+}
+
+/** Schnellerfassung aus der Kopfzeile. Einkauf: mehrere Artikel mit Komma trennen. */
+export async function quickCaptureAction(f: FormData) {
+  await requireUser();
+  const text = str(f, "text");
+  if (!text) return;
+  const kind = str(f, "kind");
+  if (kind === "shop") await addItems("ui", null, text.split(",").map((name) => ({ name })));
+  else if (kind === "note") await createNote("ui", { title: text.slice(0, 120), body: text.length > 120 ? text : "" });
+  else await svc.createTask("ui", { title: text });
+  refresh();
+}
+
+export async function createGoalAction(f: FormData) {
+  await requireUser();
+  const title = str(f, "title");
+  if (!title) return;
+  await svc.createGoal("ui", { title, description: optStr(f, "description"), targetDate: str(f, "targetDate") || null });
+  refresh();
+}
+
+export async function setGoalStatusAction(f: FormData) {
+  await requireUser();
+  await svc.updateGoal("ui", Number(str(f, "id")), { status: str(f, "status") });
+  refresh();
 }

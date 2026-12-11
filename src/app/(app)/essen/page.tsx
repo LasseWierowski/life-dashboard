@@ -1,3 +1,4 @@
+import { ChefHat, Plus, Scale, Target, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
   createFoodAction,
@@ -10,7 +11,9 @@ import {
   logWeightAction,
   setTargetsAction,
 } from "@/app/(app)/essen/actions";
+import { EmptyState } from "@/components/illustrations";
 import { fmt, KcalRing, MacroBars, WeightChart } from "@/components/nutrition";
+import { CardHead, PageHead } from "@/components/page-head";
 import * as nut from "@/lib/nutrition";
 import { berlinDay, dayKey, fmtDay, parseDateInput } from "@/lib/time";
 
@@ -52,7 +55,9 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <h1 className="page-title">Essen</h1>
+      <PageHead area="food" title="Essen" sub={`${fmt(data.totals.kcal)} von ${fmt(data.target.kcal)} kcal`} />
+      <div className="grid cols-main-side area-food">
+      <div className="stack-lg">
       <div className="day-nav">
         <Link href={href(`tag=${prev}`)} aria-label="Vorheriger Tag">
           ‹
@@ -108,7 +113,7 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
                     <form action={deleteMealAction}>
                       <input type="hidden" name="id" value={l.id} />
                       <button className="icon-button" aria-label={`${l.label} löschen`}>
-                        ×
+                        <Trash2 aria-hidden />
                       </button>
                     </form>
                   </li>
@@ -121,9 +126,11 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
         );
       })}
 
-      <section className="section" id="hinzufuegen">
-        <h2 className="section-title">Hinzufügen</h2>
+      </div>
+      <aside className="stack-lg">
+      <section id="hinzufuegen">
         <div className="card stack">
+          <CardHead area="food" Icon={Plus} title="Hinzufügen" />
           <form action="/essen#hinzufuegen" className="stack">
             {day !== today && <input type="hidden" name="tag" value={day} />}
             <div className="inline-form">
@@ -144,11 +151,17 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
                 <form key={f.id} action={logFoodAction} className="result">
                   <input type="hidden" name="foodId" value={f.id} />
                   <input type="hidden" name="day" value={day} />
-                  <div className="result-main">
+                  <div className="result-main result-with-thumb">
+                    {f.imagePath ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={`/api/images/${f.imagePath}`} alt="" className="thumb" loading="lazy" />
+                    ) : null}
+                    <span className="result-text">
                     <span>{f.name}</span>
                     <span className="muted small">
                       {f.brand ? `${f.brand} · ` : ""}
                       {fmt(f.kcal)} kcal · {fmt(f.protein)} g P je 100 g
+                    </span>
                     </span>
                   </div>
                   <div className="result-controls">
@@ -242,25 +255,33 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
         </div>
       </section>
 
-      <section className="section" id="rezepte">
-        <h2 className="section-title">Rezepte</h2>
-        {recipes.length > 0 && (
-          <ul className="list card">
+      <section id="rezepte">
+        <CardHead area="food" Icon={ChefHat} title="Rezepte" />
+        {recipes.length > 0 ? (
+          <div className="recipe-cards">
             {recipes.map((r) => (
-              <li key={r.id} className="row">
-                <Link href={`/essen/rezepte/${r.id}`} className="row-main">
-                  <span className="row-title">{r.name}</span>
-                  <span className="row-meta">
-                    <span>
-                      {fmt(r.servings)} Portion{r.servings === 1 ? "" : "en"}
-                    </span>
-                    <span>{fmt(r.perServing.kcal)} kcal</span>
-                    <span>{fmt(Math.round(r.perServing.protein))} g P pro Portion</span>
+              <Link key={r.id} href={`/essen/rezepte/${r.id}`} className="recipe-card">
+                {r.imagePath ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={`/api/images/${r.imagePath}`} alt="" className="recipe-card-img" loading="lazy" />
+                ) : (
+                  <span className="recipe-card-img">
+                    <ChefHat aria-hidden />
                   </span>
-                </Link>
-              </li>
+                )}
+                <span className="recipe-card-body">
+                  <strong>{r.name}</strong>
+                  <span>
+                    {fmt(r.perServing.kcal)} kcal · {fmt(Math.round(r.perServing.protein))} g P pro Portion
+                  </span>
+                </span>
+              </Link>
             ))}
-          </ul>
+          </div>
+        ) : (
+          <div className="card">
+            <EmptyState kind="food" title="Noch keine Rezepte" />
+          </div>
         )}
         <form action={createRecipeAction} className="inline-form" style={{ marginTop: 12 }}>
           <input className="input" name="name" placeholder="Neues Rezept…" required autoComplete="off" aria-label="Rezeptname" />
@@ -271,9 +292,9 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
         </form>
       </section>
 
-      <section className="section" id="gewicht">
-        <h2 className="section-title">Gewicht</h2>
+      <section id="gewicht">
         <div className="card stack">
+          <CardHead area="food" Icon={Scale} title="Gewicht" />
           <div className="weight-stats">
             <div>
               <span className="muted small">Aktuell</span>
@@ -332,7 +353,7 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
                       <form action={deleteWeightAction}>
                         <input type="hidden" name="date" value={e.date} />
                         <button className="icon-button" aria-label={`Eintrag ${e.date} löschen`}>
-                          ×
+                          <Trash2 aria-hidden />
                         </button>
                       </form>
                     </li>
@@ -343,8 +364,10 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
         </div>
       </section>
 
-      <details className="section" id="ziele">
-        <summary className="section-title">Ziele</summary>
+      <details id="ziele">
+        <summary className="list-reset card">
+          <CardHead area="food" Icon={Target} title="Ziele" />
+        </summary>
         <form action={setTargetsAction} className="card stack">
           <div className="field-row">
             <div className="field">
@@ -392,6 +415,8 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
           </button>
         </form>
       </details>
+      </aside>
+      </div>
     </>
   );
 }
