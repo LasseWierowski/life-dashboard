@@ -1,0 +1,8 @@
+[Unit]
+Description=Life Dashboard DB-Backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/life-dashboard/ops/backup.sh
