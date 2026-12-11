@@ -3,9 +3,14 @@ import { PgBoss } from "pg-boss";
 import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import { db } from "../src/db";
 import { events, reminders, tasks } from "../src/db/schema";
+import { nutritionDay, suggestions } from "../src/lib/nutrition";
 import { overdueTasks, todayOverview } from "../src/lib/services";
 import { notify } from "../src/lib/telegram";
 import { berlinParts, fmtDay, fmtShort, fmtTime, TZ } from "../src/lib/time";
+
+// `--dry` gibt Nachrichten nur aus, statt sie zu senden (zum Testen mit --run).
+const dry = process.argv.includes("--dry");
+const send = dry ? async (kind: string, body: string) => console.log(`[${kind}]\n${body}`) : notify;
 
 const isQuietHours = (d = new Date()) => {
   const h = berlinParts(d).hour;
@@ -34,8 +39,8 @@ async function sendDueReminders() {
       if (t && t.status !== "open") text = null;
       else if (t) text = `Erinnerung: ${t.title}${t.dueAt ? `\nfällig ${fmtShort(t.dueAt)}` : ""}${r.message ? `\n${r.message}` : ""}`;
     }
-    if (text) await notify("reminder", text);
-    await db.update(reminders).set({ sentAt: new Date() }).where(eq(reminders.id, r.id));
+    if (text) await send("reminder", text);
+    if (!dry) await db.update(reminders).set({ sentAt: new Date() }).where(eq(reminders.id, r.id));
   }
 }
 
@@ -47,7 +52,7 @@ async function morningBriefing() {
   const open = [...overdue, ...dueToday];
   lines.push("", open.length ? "Fällige Aufgaben:" : "Keine fälligen Aufgaben.");
   for (const t of open) lines.push(`• ${t.title}${t.dueAt && t.dueAt < start ? " (überfällig)" : ""}`);
-  await notify("briefing", lines.join("\n"));
+  await send("briefing", lines.join("\n"));
 }
 
 async function overdueCheck() {
@@ -56,13 +61,44 @@ async function overdueCheck() {
   const lines = [`${list.length} überfällige Aufgabe${list.length === 1 ? "" : "n"}:`];
   for (const t of list.slice(0, 15)) lines.push(`• ${t.title} (seit ${fmtShort(t.dueAt!)})`);
   if (list.length > 15) lines.push(`… und ${list.length - 15} weitere`);
-  await notify("overdue", lines.join("\n"));
+  await send("overdue", lines.join("\n"));
+}
+
+// Ernährung: 14:00 Hinweis bei wenig geloggt, 20:00 Rest bis zum Ziel (nur wenn noch etwas offen ist).
+const LOW_INTAKE_KCAL = 1000;
+
+async function nutritionMidday() {
+  if (isQuietHours()) return;
+  const d = await nutritionDay();
+  if (d.totals.kcal >= LOW_INTAKE_KCAL) return;
+  const lines = [
+    d.totals.kcal === 0 ? "Heute ist noch nichts geloggt." : `Bisher ${d.totals.kcal} kcal und ${Math.round(d.totals.protein)} g Protein geloggt.`,
+    `Für dein Ziel fehlen noch ${d.remaining.kcal} kcal und ${Math.round(d.remaining.protein)} g Protein. Zeit für eine richtige Mahlzeit.`,
+  ];
+  const ideas = await suggestions(d.remaining, 2);
+  if (ideas.length) lines.push("", "Idee: " + ideas.map((s) => `${s.label} (${s.kcal} kcal, ${Math.round(s.protein)} g P)`).join(" oder "));
+  await send("nutrition", lines.join("\n"));
+}
+
+async function nutritionEvening() {
+  if (isQuietHours()) return;
+  const d = await nutritionDay();
+  const openKcal = d.remaining.kcal >= 100;
+  const openProtein = d.remaining.protein >= 10;
+  if (!openKcal && !openProtein) return;
+  const parts = [openKcal && `${d.remaining.kcal} kcal`, openProtein && `${Math.round(d.remaining.protein)} g Protein`].filter(Boolean);
+  const lines = [`Heute noch offen: ${parts.join(" und ")}.`];
+  const ideas = await suggestions(d.remaining, 2);
+  if (ideas.length) lines.push("Passt z. B.: " + ideas.map((s) => `${s.label} (${s.kcal} kcal, ${Math.round(s.protein)} g P)`).join(" oder "));
+  await send("nutrition", lines.join("\n"));
 }
 
 const jobs: [string, string, () => Promise<void>][] = [
   ["reminders-tick", "* * * * *", sendDueReminders],
   ["morning-briefing", "30 7 * * *", morningBriefing],
   ["overdue-check", "0 18 * * *", overdueCheck],
+  ["nutrition-midday", "0 14 * * *", nutritionMidday],
+  ["nutrition-evening", "0 20 * * *", nutritionEvening],
 ];
 
 // Einmalig ausführen, z. B. `node scripts/worker.mjs --run morning-briefing`

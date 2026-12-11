@@ -1,4 +1,4 @@
-import { type AnyPgColumn, boolean, date, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -174,4 +174,115 @@ export const apiTokens = pgTable(
     createdAt: created(),
   },
   (t) => [index("api_tokens_client_idx").on(t.clientId)],
+);
+
+// Ernährung (Nährwerte je 100 g)
+
+const num = (name: string) => doublePrecision(name);
+
+export const foods = pgTable(
+  "foods",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    name: text().notNull(),
+    brand: text(),
+    kcal: num("kcal").notNull(),
+    protein: num("protein").notNull(),
+    fat: num("fat").notNull(),
+    carbs: num("carbs").notNull(),
+    portionG: num("portion_g"), // übliche Portion, z. B. 1 Banane = 120 g
+    source: text().notNull().default("manual"), // manual | openfoodfacts
+    barcode: text().unique(),
+    createdAt: created(),
+  },
+  (t) => [index("foods_name_idx").on(t.name)],
+);
+
+export const recipes = pgTable("recipes", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull(),
+  servings: num("servings").notNull().default(1),
+  totalWeightG: num("total_weight_g"),
+  notes: text(),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const recipeItems = pgTable(
+  "recipe_items",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    recipeId: integer("recipe_id")
+      .notNull()
+      .references(() => recipes.id, { onDelete: "cascade" }),
+    foodId: integer("food_id")
+      .notNull()
+      .references(() => foods.id, { onDelete: "restrict" }),
+    grams: num("grams").notNull(),
+  },
+  (t) => [index("recipe_items_recipe_idx").on(t.recipeId)],
+);
+
+export const mealLogs = pgTable(
+  "meal_logs",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    eatenAt: ts("eaten_at").notNull().defaultNow(),
+    slot: text().notNull(), // breakfast | lunch | dinner | snack
+    foodId: integer("food_id").references(() => foods.id, { onDelete: "set null" }),
+    recipeId: integer("recipe_id").references(() => recipes.id, { onDelete: "set null" }),
+    grams: num("grams"),
+    servings: num("servings"),
+    label: text().notNull(), // Anzeigename, bleibt auch wenn Lebensmittel/Rezept gelöscht wird
+    kcal: num("kcal").notNull(),
+    protein: num("protein").notNull().default(0),
+    fat: num("fat").notNull().default(0),
+    carbs: num("carbs").notNull().default(0),
+    createdAt: created(),
+  },
+  (t) => [index("meal_logs_eaten_idx").on(t.eatenAt)],
+);
+
+export const nutritionTargets = pgTable("nutrition_targets", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  validFrom: date("valid_from").notNull().unique(),
+  kcal: num("kcal").notNull(),
+  protein: num("protein").notNull(),
+  fat: num("fat").notNull(),
+  carbs: num("carbs").notNull(),
+  createdAt: created(),
+});
+
+export const weights = pgTable("weights", {
+  date: date().primaryKey(),
+  kg: num("kg").notNull(),
+  createdAt: created(),
+});
+
+// Einkaufslisten
+
+export const shoppingLists = pgTable("shopping_lists", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull(),
+  archived: boolean().notNull().default(false),
+  createdAt: created(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const shoppingItems = pgTable(
+  "shopping_items",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    listId: integer("list_id")
+      .notNull()
+      .references(() => shoppingLists.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    quantity: num("quantity"),
+    unit: text(),
+    checked: boolean().notNull().default(false),
+    position: integer().notNull().default(0),
+    foodId: integer("food_id").references(() => foods.id, { onDelete: "set null" }),
+    createdAt: created(),
+  },
+  (t) => [index("shopping_items_list_idx").on(t.listId, t.checked, t.position)],
 );

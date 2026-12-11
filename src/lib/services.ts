@@ -11,11 +11,11 @@ type TaskInput = Partial<Pick<Task, "notes" | "projectId" | "parentTaskId" | "go
 type EventRow = typeof events.$inferSelect;
 type EventInput = Partial<Pick<EventRow, "endsAt" | "allDay" | "location" | "notes" | "goalId" | "taskId">>;
 
-async function audit(actor: Actor, action: string, entity: string, entityId: number | null, payload?: unknown) {
+export async function audit(actor: Actor, action: string, entity: string, entityId: number | null, payload?: unknown) {
   await db.insert(auditLog).values({ actor, action, entity, entityId, payload: payload ?? null });
 }
 
-const one = <T>(rows: T[], what: string) => {
+export const one = <T>(rows: T[], what: string) => {
   if (!rows[0]) throw new Error(`${what} nicht gefunden`);
   return rows[0];
 };

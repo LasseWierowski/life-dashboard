@@ -7,12 +7,21 @@ const CHAT_KEY = "telegram_chat_id";
 export async function tg<T = unknown>(method: string, body: object = {}): Promise<T> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN fehlt");
-  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60_000),
-  });
+  let res: Response | undefined;
+  for (let attempt = 1; !res; attempt++) {
+    try {
+      res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (e) {
+      // Netzwerkfehler (z. B. ECONNRESET) kurz wiederholen
+      if (attempt >= 4) throw e;
+      await new Promise((r) => setTimeout(r, attempt * 1000));
+    }
+  }
   const json = await res.json();
   if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? res.status}`);
   return json.result as T;

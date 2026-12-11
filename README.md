@@ -24,7 +24,7 @@ Internet ──443/80──▶ caddy (Let's Encrypt, Reverse Proxy)
   Sessions: zufälliges Token im Cookie `ld_session` (httpOnly, Secure, SameSite=Lax, 30 Tage), in der DB nur der SHA-256-Hash.
   Rate-Limit: 5 Fehlversuche in 15 min pro IP oder Benutzername → Sperre (`login_attempts`).
 - **Schutz:** `src/proxy.ts` leitet ohne Session-Cookie auf `/login` um; `src/app/(app)/layout.tsx` prüft die Session gegen die DB.
-- **MCP:** `/mcp` (Streamable HTTP, stateless, JSON-Antworten), 14 Tools. Auth per Bearer-Token: OAuth 2.1 (für claude.ai) oder statisches Token (Claude Code/Desktop).
+- **MCP:** `/mcp` (Streamable HTTP, stateless, JSON-Antworten), 34 Tools. Auth per Bearer-Token: OAuth 2.1 (für claude.ai) oder statisches Token (Claude Code/Desktop).
 - **Worker:** eigener Container aus demselben Image (`scripts/worker.mjs`), pg-boss-Cron in Europe/Berlin.
 - **Audit:** jede Änderung (UI, MCP, System) landet in `audit_log`.
 - **Migrationen:** `drizzle/` (0000 aktiviert `vector`). Laufen automatisch beim Start des `app`-Containers.
@@ -32,7 +32,7 @@ Internet ──443/80──▶ caddy (Let's Encrypt, Reverse Proxy)
 ## Struktur
 
 ```
-src/app/(app)/      geschützte Seiten: Heute, Aufgaben, Kalender, Essen, Wissen, Goals
+src/app/(app)/      geschützte Seiten: Heute, Aufgaben, Kalender, Essen (+ Rezepte), Einkauf, Wissen, Goals
 src/app/login/      Login-Seite + Server Actions (login/logout)
 src/db/             Drizzle-Schema + Client
 src/app/(app)/actions.ts   Server Actions für Aufgaben/Projekte/Termine
@@ -41,6 +41,8 @@ src/app/oauth/      OAuth: authorize (Zustimmungsseite), token, register (DCR), 
 src/app/.well-known/  Protected-Resource- und Authorization-Server-Metadata
 src/lib/auth.ts     Sessions
 src/lib/services.ts Fachlogik (geteilt von UI, MCP, Worker) inkl. audit_log
+src/lib/nutrition.ts Ernährung: Lebensmittel, Open Food Facts, Rezepte, Mahlzeiten-Log, Ziele, Gewicht, Heute-Karte
+src/lib/shopping.ts  Einkaufslisten
 src/lib/mcp.ts      MCP-Tools
 src/lib/time.ts     Zeitzonen-Helfer (Europe/Berlin)
 src/lib/tokens.ts   Bearer-/OAuth-Tokens (nur SHA-256-Hash in der DB)
@@ -99,7 +101,13 @@ ssh life-dashboard 'cd /opt/life-dashboard && docker compose exec -T app node sc
 ```
 
 Tools: `today_overview`, `task_create|update|complete|list`, `project_create|list`, `event_create|update|list`
-(`event_update` mit `delete: true` löscht), `reminder_set`, `goal_create|list|update`.
+(`event_update` mit `delete: true` löscht), `reminder_set`, `goal_create|list|update`,
+Ernährung: `food_search` (lokal + Open Food Facts), `food_create` (manuell oder per Barcode von OFF), `meal_log`, `meal_log_delete`,
+`nutrition_day`, `nutrition_target_set` (Makros + Gewichtsplan), `recipe_create|update|list|get` (`get` skaliert per `servings`),
+`weight_log`, `weight_history`,
+Einkauf: `shopping_list_create|list|get|update`, `shopping_item_add` (mehrere auf einmal, gleiche werden addiert),
+`shopping_item_check`, `shopping_item_remove`, `recipe_to_shopping_list`.
+`today_overview` enthält zusätzlich Ernährungsstand und die aktuelle Einkaufsliste (= zuletzt bearbeitete, nicht archivierte).
 Zeitangaben ohne Offset gelten als Europe/Berlin.
 
 ## Telegram
@@ -117,8 +125,11 @@ Jobs (Worker, Europe/Berlin):
 | `reminders-tick` | jede Minute | fällige `reminders`; Ruhezeit 22–7 Uhr nur Termin-Erinnerungen, Rest wartet bis 7 Uhr |
 | `morning-briefing` | 07:30 | Termine heute + fällige/überfällige Aufgaben |
 | `overdue-check` | 18:00 | überfällige Aufgaben (nur wenn welche da sind) |
+| `nutrition-midday` | 14:00 | Hinweis, wenn heute < 1.000 kcal geloggt sind, mit 2 Vorschlägen |
+| `nutrition-evening` | 20:00 | Rest-kcal und Protein bis zum Ziel (nur wenn noch ≥ 100 kcal oder ≥ 10 g Protein offen) |
 
-Einmalig auslösen: `docker compose exec worker node scripts/worker.mjs --run morning-briefing`.
+Einmalig auslösen: `docker compose exec worker node scripts/worker.mjs --run morning-briefing`
+(mit `--dry` wird die Nachricht nur ausgegeben, nicht gesendet).
 Testnachricht: `docker compose exec worker node scripts/telegram.mjs test`. Alle Nachrichten stehen in `notifications`.
 
 ## Backup & Restore
@@ -156,3 +167,10 @@ docker stop restore-test
 - fail2ban für sshd (5 Versuche / 10 min → 1 h Sperre)
 - unattended-upgrades aktiv
 - 2 GB Swapfile (für Docker-Builds)
+
+## Ernährung
+
+- Nährwerte je 100 g in `foods`; geloggte Mahlzeiten speichern ihre Nährwerte fest (`meal_logs`), spätere Änderungen an Lebensmitteln/Rezepten ändern alte Tage nicht.
+- Ziele in `nutrition_targets` mit `valid_from` (Start: 2.800 kcal, 144 g Protein, 75 g Fett, 385 g KH – Fett/KH sind Annahmen).
+- Gewichtsplan in `settings.weight_plan` (Start 71 kg am 01.11.2026, Ziel 80 kg, +1,3 kg/Monat), auf der Essen-Seite unter „Ziele“ änderbar.
+- Startdaten (15 Grundnahrungsmittel, 3 Rezepte) kommen aus der Migration `0003`.
