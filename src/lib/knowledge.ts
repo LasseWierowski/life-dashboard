@@ -354,7 +354,7 @@ export async function embedPending(limit = 64) {
     for (const [k, r] of batch.entries()) await db.update(knowledgeChunks).set({ embedding: vectors[k] }).where(eq(knowledgeChunks.id, r.id));
   }
   await db.execute(sql`update notes n set index_status = 'done', index_error = null where index_status <> 'done' and not exists (select 1 from knowledge_chunks c where c.note_id = n.id and c.embedding is null)`);
-  await db.execute(sql`update files f set index_status = 'done', index_error = null where index_status = 'pending' and not exists (select 1 from knowledge_chunks c where c.file_id = f.id and c.embedding is null)`);
+  await db.execute(sql`update files f set index_status = 'done', index_error = null where index_status in ('pending', 'error') and text is not null and not exists (select 1 from knowledge_chunks c where c.file_id = f.id and c.embedding is null)`);
   return rows.length;
 }
 
