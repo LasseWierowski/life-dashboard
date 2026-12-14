@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, Building2, ChevronLeft, ChevronRight, CircleCheck, LayoutDashboard, Landmark, ListOrdered, PiggyBank, Plus, ReceiptText, SlidersHorizontal, Trash2, TriangleAlert, Upload, Wallet } from "lucide-react";
+import { ArrowDownLeft, Banknote, CandlestickChart, Plane, Repeat, ArrowUpRight, Building2, ChevronLeft, ChevronRight, CircleCheck, LayoutDashboard, Landmark, ListOrdered, PiggyBank, Plus, ReceiptText, SlidersHorizontal, Trash2, TriangleAlert, Upload, Wallet } from "lucide-react";
 import Link from "next/link";
 import {
   connectBankAction,
@@ -7,10 +7,12 @@ import {
   deleteRuleAction,
   disconnectBankAction,
   importCsvAction,
+  importPaypalAction,
   saveBudgetAction,
   saveIncomeAction,
   syncBankAction,
 } from "@/app/(app)/finanzen/actions";
+import { AbosTab, CashTab, StocksTab, TripsTab } from "@/app/(app)/finanzen/extras";
 import { CategorySelect } from "@/components/finance";
 import { CardHead, PageHead } from "@/components/page-head";
 import * as bank from "@/lib/bank";
@@ -29,6 +31,10 @@ const TABS = [
   { id: "uebersicht", label: "Übersicht", Icon: LayoutDashboard },
   { id: "plan", label: "Plan", Icon: SlidersHorizontal },
   { id: "umsaetze", label: "Umsätze", Icon: ListOrdered },
+  { id: "reisen", label: "Reisen", Icon: Plane },
+  { id: "abos", label: "Abos", Icon: Repeat },
+  { id: "bargeld", label: "Bargeld", Icon: Banknote },
+  { id: "aktien", label: "Aktien", Icon: CandlestickChart },
   { id: "bank", label: "Bank", Icon: Landmark },
 ] as const;
 
@@ -67,6 +73,15 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       {tab === "plan" && <PlanTab plan={plan} />}
       {tab === "umsaetze" && <Transactions month={sp.monat && fin.isMonth(sp.monat) ? sp.monat : null} category={sp.kategorie} q={sp.q} link={link} />}
       {tab === "bank" && <BankTab />}
+      {tab === "reisen" && <TripsTab />}
+      {tab === "abos" && <AbosTab />}
+      {tab === "bargeld" && (
+        <>
+          <MonthNav month={month} link={link} />
+          <CashTab month={month} />
+        </>
+      )}
+      {tab === "aktien" && <StocksTab />}
     </div>
   );
 }
@@ -512,6 +527,16 @@ async function Transactions({ month, category, q, link }: { month: string | null
           <input className="input" type="file" name="file" accept=".csv,.txt,.data,text/csv" required />
           <button className="button button-area" type="submit">
             Importieren
+          </button>
+        </form>
+        <form action={importPaypalAction} className="card stack">
+          <CardHead area="money" Icon={Upload} title="PayPal-Export zuordnen" />
+          <p className="small muted">
+            Bei PayPal unter Aktivitäten → Abrechnungen einen CSV-Bericht herunterladen und hier hochladen. Ich ordne damit die „PayPal (unklar)“-Abbuchungen dem echten Händler zu und kategorisiere sie neu.
+          </p>
+          <input className="input" type="file" name="file" accept=".csv,text/csv" required />
+          <button className="button-outline" type="submit">
+            PayPal-CSV zuordnen
           </button>
         </form>
         {rules.length > 0 && (

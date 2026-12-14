@@ -1,12 +1,17 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import * as alerts from "./alerts";
 import * as bank from "./bank";
+import * as coach from "./coach";
+import * as fit from "./fitness";
+import * as plan from "./mealplan";
+import * as money from "./money";
 import * as fin from "./finance";
 import * as kn from "./knowledge";
 import * as nut from "./nutrition";
 import * as svc from "./services";
 import * as shop from "./shopping";
-import { berlinDay, parseDateInput, RECURRENCE, toBerlinIso } from "./time";
+import { berlinDay, dayKey, parseDateInput, RECURRENCE, toBerlinIso } from "./time";
 
 const ser = (v: unknown): unknown => {
   if (v instanceof Date) return toBerlinIso(v);
@@ -76,7 +81,7 @@ export function createMcpServer() {
     { name: "life-dashboard", version: "1.0.0" },
     {
       instructions:
-        "Lasses Life Dashboard: Aufgaben, Projekte, Termine, Erinnerungen, Ziele, Ernährung (Lean Bulk: Mahlzeiten-Log, Rezepte, Makroziele, Gewicht) Einkaufslisten, Finanzen (Monatsplan mit Budgets in Prozent, Kontoumsätze, Spartöpfe) und eine Wissensdatenbank (Notizen und Dateien, durchsuchbar mit knowledge_search). Zeitzone Europe/Berlin. Nährwerte von Lebensmitteln gelten je 100 g. Für Fragen wie „was steht heute an“ zuerst today_overview.",
+        "Lasses Life Dashboard: Aufgaben, Projekte, Termine, Erinnerungen, Ziele, Ernährung (Lean Bulk: Mahlzeiten-Log, Rezepte, Makroziele, Gewicht) Einkaufslisten, Finanzen (Monatsplan mit Budgets in Prozent, Kontoumsätze, Spartöpfe, Bargeld, Reisen, Abos, Aktien-Watchlist), Training (Push/Pull/Legs), Gewohnheiten, Wochenplan fürs Essen, Kalorien-Coach und Alerts und eine Wissensdatenbank (Notizen und Dateien, durchsuchbar mit knowledge_search). Zeitzone Europe/Berlin. Nährwerte von Lebensmitteln gelten je 100 g. Für Fragen wie „was steht heute an“ zuerst today_overview.",
     },
   );
   const actor = "mcp" as const;
@@ -786,6 +791,188 @@ export function createMcpServer() {
     "finance_bank_sync",
     { description: "Neue Umsätze von der verbundenen Bank abrufen (falls verbunden).", inputSchema: {} },
     async () => ok(await bank.syncBank(actor)),
+  );
+
+  // Coach, Alerts, Training, Gewohnheiten, Bargeld, Reisen, Abos, Aktien, Wochenplan
+
+  const RO = { readOnlyHint: true } as const;
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Tag als "YYYY-MM-DD", Standard heute');
+
+  server.registerTool(
+    "coach_status",
+    { description: "Kalorien-Coach: Soll bis jetzt laut Tageskurve, Rückstand, Einstellungen (Pause, Limit) und Serien.", inputSchema: {}, annotations: RO },
+    async () => {
+      const [s, c, k, p] = await Promise.all([coach.coachStatus(), coach.getCoach(), coach.kcalStreak(), nut.proteinStreak()]);
+      return ok({ expectedKcalNow: s.expected, behindKcal: s.behind, behindProtein: s.proteinBehind, totals: s.day.totals, remaining: s.day.remaining, target: s.day.target, settings: c, kcalStreak: k, proteinStreak: p });
+    },
+  );
+
+  server.registerTool(
+    "coach_set",
+    {
+      description: "Coach einstellen: an/aus, max. Nachrichten pro Tag, Rückstand in kcal ab dem er sich meldet, Wiege-Tage (0=So … 6=Sa), Pause in Stunden.",
+      inputSchema: { enabled: z.boolean().optional(), max_per_day: z.number().int().min(0).max(20).optional(), margin_kcal: z.number().int().min(50).max(2000).optional(), weigh_days: z.array(z.number().int().min(0).max(6)).optional(), pause_hours: z.number().min(0).max(72).optional() },
+    },
+    async (a) => {
+      if (a.pause_hours != null) await coach.pauseCoach(actor, a.pause_hours || undefined);
+      return ok(await coach.setCoach(actor, { enabled: a.enabled, maxPerDay: a.max_per_day, margin: a.margin_kcal, weighDays: a.weigh_days }));
+    },
+  );
+
+  server.registerTool(
+    "alerts_list",
+    { description: "Alert-Regeln (aktiv, Parameter) und die letzten Meldungen.", inputSchema: { limit: z.number().int().min(1).max(200).optional() }, annotations: RO },
+    async (a) => {
+      const [rules, recent] = await Promise.all([alerts.getRules(), alerts.recentAlerts(a.limit ?? 30)]);
+      return ok({ rules: rules.map((r) => ({ key: r.key, area: r.area, name: r.name, description: r.description, enabled: r.enabled, params: Object.fromEntries(Object.entries(r.params).map(([k, v]) => [k, v.value])) })), recent });
+    },
+  );
+
+  server.registerTool(
+    "alert_rule_set",
+    { description: "Alert-Regel an- oder abschalten bzw. Parameter ändern (Schlüssel aus alerts_list).", inputSchema: { key: z.string(), enabled: z.boolean().optional(), params: z.record(z.string(), z.number()).optional() } },
+    async (a) => {
+      await alerts.setRule(actor, a.key, { enabled: a.enabled, params: a.params });
+      return ok((await alerts.getRules()).find((r) => r.key === a.key));
+    },
+  );
+
+  server.registerTool(
+    "habit_list",
+    { description: "Gewohnheiten (Wasser, Schlaf, Schritte …) mit heutigem Stand, Ziel, Serie und letzten 7 Tagen.", inputSchema: {}, annotations: RO },
+    async () => ok(await fit.habitsToday()),
+  );
+
+  server.registerTool(
+    "habit_log",
+    {
+      description: "Gewohnheit eintragen. mode add erhöht den Tageswert (z. B. +0,5 l Wasser), set setzt ihn (z. B. 7,5 h Schlaf). Gewohnheiten ohne Einheit: value 1 = erledigt.",
+      inputSchema: { habit: z.string().describe("Name oder ID"), value: z.number(), mode: z.enum(["add", "set"]).optional(), day: day.optional() },
+    },
+    async (a) => {
+      const h = await fit.findHabit(/^\d+$/.test(a.habit) ? Number(a.habit) : a.habit);
+      if (!h) throw new Error(`Gewohnheit „${a.habit}“ gibt es nicht`);
+      await fit.logHabit(actor, h.id, a.value, { mode: a.mode ?? "set", day: a.day });
+      return ok((await fit.habitsToday()).find((x) => x.id === h.id));
+    },
+  );
+
+  server.registerTool(
+    "habit_set",
+    { description: "Gewohnheit anlegen oder ändern (ohne id = neu).", inputSchema: { id: z.number().int().optional(), name: z.string(), unit: z.string().nullish(), target: z.number().optional(), step: z.number().optional(), active: z.boolean().optional() } },
+    async (a) => ok(await fit.upsertHabit(actor, a)),
+  );
+
+  const setSchema = z.object({ exercise: z.string(), sets: z.number().int().min(1).max(20).optional(), reps: z.number().int().min(1).max(100), weight_kg: z.number().nullish() });
+
+  server.registerTool(
+    "workout_log",
+    {
+      description: "Training eintragen (Push/Pull/Legs). Gibt es heute schon ein Training desselben Typs, werden die Sätze dort ergänzt. Alternativ text mit Zeilen wie „Bankdrücken 3x8 60“.",
+      inputSchema: { type: z.enum(fit.WORKOUT_TYPES).optional(), day: day.optional(), note: z.string().nullish(), duration_min: z.number().int().nullish(), sets: z.array(setSchema).optional(), text: z.string().optional() },
+    },
+    async (a) => {
+      const parsed = a.text ? fit.parseSets(a.text) : { sets: [], errors: [] };
+      const sets = [...(a.sets ?? []).map((x) => ({ exercise: x.exercise, sets: x.sets, reps: x.reps, weightKg: x.weight_kg ?? null })), ...parsed.sets];
+      const d = a.day ?? dayKey(new Date());
+      const type = a.type ?? (await fit.nextWorkoutType());
+      const existing = (await fit.listWorkouts(10)).find((w) => w.day === d && w.type === type);
+      const w = existing ?? (await fit.logWorkout(actor, { day: d, type, note: a.note, durationMin: a.duration_min }));
+      if (existing && sets.length) await fit.addSets(actor, w.id, sets);
+      else if (!existing && sets.length) await fit.addSets(actor, w.id, sets, false);
+      return ok({ workout: await fit.getWorkout(w.id), notUnderstood: parsed.errors });
+    },
+  );
+
+  server.registerTool(
+    "workout_list",
+    { description: "Letzte Trainings mit Sätzen und Volumen, plus Statistik der letzten 4 Wochen.", inputSchema: { limit: z.number().int().min(1).max(100).optional() }, annotations: RO },
+    async (a) => ok({ workouts: await fit.listWorkouts(a.limit ?? 10), stats: await fit.trainingStats(28) }),
+  );
+
+  server.registerTool(
+    "workout_plan",
+    { description: "Vorschlag für das nächste Training im PPL-Split mit Zielgewichten aus der letzten Leistung.", inputSchema: { type: z.enum(["push", "pull", "legs"]).optional() }, annotations: RO },
+    async (a) => ok(await fit.workoutPlan(a.type)),
+  );
+
+  server.registerTool(
+    "cash_log",
+    { description: "Barausgabe notieren (Betrag positiv in Euro). Kategorie wird aus der Notiz erraten, wenn keine angegeben ist.", inputSchema: { amount: z.number().positive(), note: z.string().nullish(), category: z.string().nullish(), day: day.optional() } },
+    async (a) => ok(await money.logCash(actor, a)),
+  );
+
+  server.registerTool(
+    "cash_month",
+    { description: "Bargeld im Monat: abgehoben, notierte Ausgaben, nach Kategorie.", inputSchema: { month: monthStr.optional() }, annotations: RO },
+    async (a) => ok(await money.cashMonth(a.month)),
+  );
+
+  server.registerTool(
+    "finance_trips",
+    { description: "Geplante Reisen mit Budget, schon bezahlt, offen und ob der Urlaubstopf bis zum Start reicht.", inputSchema: {}, annotations: RO },
+    async () => ok(await money.tripOverview()),
+  );
+
+  server.registerTool(
+    "trip_set",
+    {
+      description: "Reise anlegen oder ändern (ohne id = neu). budget = geplante Gesamtkosten, spent = schon bezahlt.",
+      inputSchema: { id: z.number().int().optional(), name: z.string(), start_date: day, end_date: day.nullish(), budget: z.number().optional(), spent: z.number().optional(), note: z.string().nullish() },
+    },
+    async (a) => ok(await money.upsertTrip(actor, { id: a.id, name: a.name, startDate: a.start_date, endDate: a.end_date, budget: a.budget, spent: a.spent, note: a.note })),
+  );
+
+  server.registerTool(
+    "finance_subscriptions",
+    { description: "Erkannte Abos und regelmäßige Abbuchungen mit Betrag, Rhythmus, Kosten pro Monat und nächster Abbuchung.", inputSchema: {}, annotations: RO },
+    async () => {
+      const subs = await money.subscriptions();
+      const active = subs.filter((s) => s.active && !s.ignored);
+      return ok({ monthlyTotal: Math.round(active.reduce((s, x) => s + x.monthly, 0) * 100) / 100, subscriptions: subs });
+    },
+  );
+
+  server.registerTool(
+    "stocks_quotes",
+    { description: "Watchlist mit aktuellen Kursen (Yahoo Finance), Tages- und Wochenänderung, Bestand und Gewinn.", inputSchema: { refresh: z.boolean().optional() }, annotations: RO },
+    async (a) => {
+      if (a.refresh) await money.refreshQuotes();
+      return ok(await money.listWatch());
+    },
+  );
+
+  server.registerTool(
+    "stock_search",
+    { description: "Wertpapier-Symbol suchen (z. B. „Apple“, „MSCI World“). Liefert Yahoo-Symbole wie AAPL oder EUNL.DE.", inputSchema: { query: z.string() }, annotations: RO },
+    async (a) => ok(await money.searchSymbols(a.query)),
+  );
+
+  server.registerTool(
+    "stock_watch_set",
+    {
+      description: "Wert auf die Watchlist setzen oder ändern. alert_pct: Tagesbewegung für Alerts; above/below: Kursziele.",
+      inputSchema: { symbol: z.string(), name: z.string().nullish(), shares: z.number().nullish(), buy_price: z.number().nullish(), alert_pct: z.number().optional(), above: z.number().nullish(), below: z.number().nullish() },
+    },
+    async (a) => ok(await money.upsertWatch(actor, { symbol: a.symbol, name: a.name, shares: a.shares, buyPrice: a.buy_price, alertPct: a.alert_pct, above: a.above, below: a.below })),
+  );
+
+  server.registerTool(
+    "meal_plan_week",
+    { description: "Wochenplan (Rezepte je Tag für Mittag/Abend) mit kcal und Protein pro Tag.", inputSchema: { week_of: day.optional().describe("Irgendein Tag der Woche, Standard: diese Woche") }, annotations: RO },
+    async (a) => ok(await plan.getWeek(plan.weekStart(a.week_of ?? dayKey(new Date())))),
+  );
+
+  server.registerTool(
+    "meal_plan_propose",
+    { description: "Wochenplan automatisch aus den Rezepten erstellen (ersetzt den Plan der Woche).", inputSchema: { week_of: day.optional(), slots: z.array(z.enum(nut.SLOTS)).optional() } },
+    async (a) => ok(await plan.proposeWeek(actor, plan.weekStart(a.week_of ?? dayKey(new Date())), { slots: a.slots })),
+  );
+
+  server.registerTool(
+    "meal_plan_to_shopping",
+    { description: "Alle Rezepte des Wochenplans als neue Einkaufsliste anlegen.", inputSchema: { week_of: day.optional() } },
+    async (a) => ok(await plan.weekToShopping(actor, plan.weekStart(a.week_of ?? dayKey(new Date())))),
   );
 
   return server;

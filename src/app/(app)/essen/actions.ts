@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { int, num, optStr, str } from "@/lib/form";
+import * as plan from "@/lib/mealplan";
 import * as nut from "@/lib/nutrition";
 import * as shop from "@/lib/shopping";
 import { dayKey, fromBerlin } from "@/lib/time";
@@ -177,4 +178,43 @@ export async function recipePhotoAction(f: FormData) {
   if (str(f, "remove") === "1") await nut.setRecipeImage("ui", id, null);
   else if (photo instanceof File && photo.size > 0) await nut.setRecipeImage("ui", id, Buffer.from(await photo.arrayBuffer()));
   refresh();
+}
+
+// Wochenplan
+
+export async function proposeWeekAction(f: FormData) {
+  await requireUser();
+  try {
+    await plan.proposeWeek("ui", String(f.get("monday")));
+  } catch (e) {
+    redirect(`/essen/woche?von=${f.get("monday")}&fehler=${encodeURIComponent((e as Error).message)}`);
+  }
+  revalidatePath("/", "layout");
+}
+
+export async function addPlanEntryAction(f: FormData) {
+  await requireUser();
+  const recipeId = Number(f.get("recipeId"));
+  if (!recipeId) return;
+  await plan.addPlanEntry("ui", { day: String(f.get("day")), slot: String(f.get("slot")) as nut.Slot, recipeId, servings: Number(String(f.get("servings") || "1").replace(",", ".")) || 1 });
+  revalidatePath("/", "layout");
+}
+
+export async function removePlanEntryAction(f: FormData) {
+  await requireUser();
+  await plan.removePlanEntry("ui", Number(f.get("id")));
+  revalidatePath("/", "layout");
+}
+
+export async function logPlannedAction(f: FormData) {
+  await requireUser();
+  await plan.logPlanned("ui", Number(f.get("id")));
+  revalidatePath("/", "layout");
+}
+
+export async function weekToShoppingAction(f: FormData) {
+  await requireUser();
+  const list = await plan.weekToShopping("ui", String(f.get("monday")));
+  revalidatePath("/", "layout");
+  redirect(`/einkauf/${list.id}`);
 }

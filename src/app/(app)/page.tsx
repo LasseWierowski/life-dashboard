@@ -6,6 +6,7 @@ import { fmt, TodayCard } from "@/components/nutrition";
 import { CardHead } from "@/components/page-head";
 import { ShoppingWidget } from "@/components/shopping";
 import { TaskRow } from "@/components/tasks";
+import { FitnessCard, MoneyCard } from "@/components/today-extras";
 import { requireUser } from "@/lib/auth";
 import { expiringFiles } from "@/lib/knowledge";
 import { todayCard } from "@/lib/nutrition";
@@ -53,37 +54,43 @@ export default async function TodayPage() {
           <ShoppingWidget list={list} />
         </div>
 
-        <section className="card span-4">
-          <CardHead area="cal" Icon={CalendarDays} title="Termine heute">
-            <Link href="/kalender">Kalender →</Link>
-          </CardHead>
-          {today.events.length ? (
-            <ul className="list">
-              {today.events.map((e) => (
-                <EventRow key={e.id} event={e} />
-              ))}
-            </ul>
-          ) : (
-            <EmptyState kind="cal" title="Keine Termine heute" />
-          )}
-        </section>
+        <div className="span-4 stack-lg">
+          <section className="card">
+            <CardHead area="cal" Icon={CalendarDays} title="Termine heute">
+              <Link href="/kalender">Kalender →</Link>
+            </CardHead>
+            {today.events.length ? (
+              <ul className="list">
+                {today.events.map((e) => (
+                  <EventRow key={e.id} event={e} />
+                ))}
+              </ul>
+            ) : (
+              <EmptyState kind="cal" title="Keine Termine heute" />
+            )}
+          </section>
+          <FitnessCard />
+        </div>
 
-        <section className="card span-4 area-tasks">
-          <CardHead area="tasks" Icon={ListTodo} title="Fällige Aufgaben">
-            <Link href="/aufgaben">Alle →</Link>
-          </CardHead>
-          {tasks.length ? (
-            <ul className="list">
-              {tasks.map((t) => (
-                <TaskRow key={t.id} task={t} />
-              ))}
-            </ul>
-          ) : (
-            <EmptyState kind="done" title="Nichts fällig">
-              <Link href="/aufgaben">Alle Aufgaben ansehen</Link>
-            </EmptyState>
-          )}
-        </section>
+        <div className="span-4 stack-lg">
+          <section className="card area-tasks">
+            <CardHead area="tasks" Icon={ListTodo} title="Fällige Aufgaben">
+              <Link href="/aufgaben">Alle →</Link>
+            </CardHead>
+            {tasks.length ? (
+              <ul className="list">
+                {tasks.map((t) => (
+                  <TaskRow key={t.id} task={t} />
+                ))}
+              </ul>
+            ) : (
+              <EmptyState kind="done" title="Nichts fällig">
+                <Link href="/aufgaben">Alle Aufgaben ansehen</Link>
+              </EmptyState>
+            )}
+          </section>
+          <MoneyCard />
+        </div>
 
         <div className="span-4 stack-lg">
           <section className="card">

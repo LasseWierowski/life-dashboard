@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { type AnyPgColumn, boolean, customType, date, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, vector } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, customType, date, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, vector } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -414,3 +414,170 @@ export const financeRules = pgTable("finance_rules", {
   category: text().notNull(),
   createdAt: created(),
 });
+
+// Alerts: Regeln (Overrides der eingebauten Regeln) und Protokoll
+
+export const alertRules = pgTable("alert_rules", {
+  key: text().primaryKey(), // z. B. budget_80
+  enabled: boolean().notNull().default(true),
+  params: jsonb().notNull().default({}),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const alertLog = pgTable(
+  "alert_log",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    ruleKey: text("rule_key").notNull(),
+    dedupe: text().notNull(), // verhindert doppelte Meldungen, z. B. Monat + Kategorie
+    title: text().notNull(),
+    body: text().notNull(),
+    priority: text().notNull().default("normal"), // low | normal | high
+    status: text().notNull().default("pending"), // pending | sent | muted | failed
+    createdAt: created(),
+    sentAt: ts("sent_at"),
+  },
+  (t) => [uniqueIndex("alert_log_rule_dedupe_idx").on(t.ruleKey, t.dedupe), index("alert_log_created_idx").on(t.createdAt)],
+);
+
+// Telegram: offene Rückfragen (Bestätigen-Buttons) und Agent-Verlauf
+
+export const botPending = pgTable("bot_pending", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  kind: text().notNull(), // tool | meal
+  payload: jsonb().notNull(),
+  summary: text().notNull(),
+  status: text().notNull().default("open"), // open | done | cancelled
+  createdAt: created(),
+});
+
+export const agentMessages = pgTable(
+  "agent_messages",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    role: text().notNull(), // user | assistant
+    content: text().notNull(),
+    provider: text(),
+    createdAt: created(),
+  },
+  (t) => [index("agent_messages_created_idx").on(t.createdAt)],
+);
+
+// Finanzen: Bargeld, Reisen, Aktien
+
+export const cashEntries = pgTable("cash_entries", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  spentOn: date("spent_on").notNull(),
+  amount: doublePrecision().notNull(), // positiv = ausgegeben
+  note: text(),
+  category: text(),
+  createdAt: created(),
+});
+
+export const trips = pgTable("trips", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date"),
+  budget: doublePrecision().notNull().default(0),
+  spent: doublePrecision().notNull().default(0), // schon bezahlt (Flug, Unterkunft …)
+  note: text(),
+  createdAt: created(),
+});
+
+export const watchlist = pgTable("watchlist", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  symbol: text().notNull().unique(), // Yahoo-Symbol, z. B. AAPL, SAP.DE, VWCE.DE
+  name: text(),
+  currency: text(),
+  shares: doublePrecision(), // optional: eigener Bestand
+  buyPrice: doublePrecision("buy_price"),
+  alertPct: doublePrecision("alert_pct").notNull().default(5), // Tagesbewegung, ab der gemeldet wird
+  above: doublePrecision(), // Kursziel oben
+  below: doublePrecision(), // Kursziel unten
+  price: doublePrecision(),
+  prevClose: doublePrecision("prev_close"),
+  priceAt: ts("price_at"),
+  error: text(),
+  position: integer().notNull().default(0),
+  createdAt: created(),
+});
+
+export const stockPrices = pgTable(
+  "stock_prices",
+  {
+    symbol: text().notNull(),
+    day: date().notNull(),
+    close: doublePrecision().notNull(),
+  },
+  (t) => [uniqueIndex("stock_prices_symbol_day_idx").on(t.symbol, t.day)],
+);
+
+// Training und Gewohnheiten
+
+export const workouts = pgTable(
+  "workouts",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    day: date().notNull(),
+    type: text().notNull(), // push | pull | legs | other
+    note: text(),
+    durationMin: integer("duration_min"),
+    createdAt: created(),
+  },
+  (t) => [index("workouts_day_idx").on(t.day)],
+);
+
+export const workoutSets = pgTable(
+  "workout_sets",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    workoutId: integer("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    exercise: text().notNull(),
+    position: integer().notNull().default(0),
+    sets: integer().notNull().default(1),
+    reps: integer().notNull(),
+    weightKg: doublePrecision("weight_kg"),
+  },
+  (t) => [index("workout_sets_workout_idx").on(t.workoutId), index("workout_sets_exercise_idx").on(t.exercise)],
+);
+
+export const habits = pgTable("habits", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(),
+  unit: text(), // z. B. Gläser, h, Schritte; leer = ja/nein
+  target: doublePrecision().notNull().default(1),
+  step: doublePrecision().notNull().default(1), // Schritt für den +-Button
+  active: boolean().notNull().default(true),
+  position: integer().notNull().default(0),
+});
+
+export const habitLogs = pgTable(
+  "habit_logs",
+  {
+    habitId: integer("habit_id")
+      .notNull()
+      .references(() => habits.id, { onDelete: "cascade" }),
+    day: date().notNull(),
+    value: doublePrecision().notNull(),
+  },
+  (t) => [uniqueIndex("habit_logs_habit_day_idx").on(t.habitId, t.day)],
+);
+
+// Sonntags-Planung: Rezepte für die Woche
+
+export const mealPlan = pgTable(
+  "meal_plan",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    day: date().notNull(),
+    slot: text().notNull(),
+    recipeId: integer("recipe_id")
+      .notNull()
+      .references(() => recipes.id, { onDelete: "cascade" }),
+    servings: doublePrecision().notNull().default(1),
+  },
+  (t) => [index("meal_plan_day_idx").on(t.day)],
+);

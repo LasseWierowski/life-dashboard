@@ -43,6 +43,13 @@
       "when": 1797287383540,
       "tag": "0005_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797290170121,
+      "tag": "0006_coach_alerts_agent",
+      "breakpoints": true
     }
   ]
 }

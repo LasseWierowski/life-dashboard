@@ -139,11 +139,15 @@ Jobs (Worker, Europe/Berlin):
 | `reminders-tick` | jede Minute | fällige `reminders`; Ruhezeit 22–7 Uhr nur Termin-Erinnerungen, Rest wartet bis 7 Uhr |
 | `morning-briefing` | 07:30 | Termine heute + fällige/überfällige Aufgaben |
 | `overdue-check` | 18:00 | überfällige Aufgaben (nur wenn welche da sind) |
-| `nutrition-midday` | 14:00 | Hinweis, wenn heute < 1.000 kcal geloggt sind, mit 2 Vorschlägen |
+| `coach-11`, `coach-15`, `coach-19` | 11/15/19 Uhr | Coach-Hinweis nur bei Rückstand zur Soll-Kurve, mit Essens-Buttons |
+| `coach-2115` | 21:15 | Rest des Tages, wenn noch ≥ 300 kcal offen |
+| `weigh-reminder` | 07:45 | Wiege-Erinnerung (Mo/Mi/Fr, wenn noch kein Gewicht) |
+| `weekly-review` | So 18:00 | Wochenrückblick (+ KI-Tipp, falls Key da) |
+| `alerts-tick` | stündlich :05 | Alert-Regeln prüfen und senden |
+| `stocks-tick` | werktags :50 | Kurse der Watchlist aktualisieren |
 | `knowledge-index` | jede Minute | OCR für Bilder/Scans, Embeddings für neue Textstücke (nur mit Mistral-Key) |
 | `file-expiry` | 09:00 | Dokumente, die in ≤ 30 Tagen ablaufen (einmal pro Ablaufdatum) |
 | `bank-daily` | 07:45 | neue Umsätze von der Bank holen; 7 und 1 Tag vor Ablauf der Freigabe Hinweis |
-| `nutrition-evening` | 20:00 | Rest-kcal und Protein bis zum Ziel (nur wenn noch ≥ 100 kcal oder ≥ 10 g Protein offen) |
 
 Einmalig auslösen: `docker compose exec worker node scripts/worker.mjs --run morning-briefing`
 (mit `--dry` wird die Nachricht nur ausgegeben, nicht gesendet).
@@ -232,3 +236,11 @@ Bankanbindung (Enable Banking, „restricted mode“ für eigene Konten, kostenl
 (Production, Redirect `https://<domain>/finanzen/bank/callback`), Konto unter „Link accounts“ freigeben,
 PEM nach `.credentials/enablebanking.pem`, Application-ID nach `.credentials/enablebanking-app-id.txt`, dann `./ops/bank-setup.sh`.
 Danach unter Finanzen → Bank verbinden. Die Freigabe gilt bis zu 180 Tage.
+
+## Coach, Alerts und KI-Agent
+
+- **Telegram in beide Richtungen:** Der Worker holt Nachrichten per Long-Polling (`getUpdates`, aus mit `TELEGRAM_POLLING=off`). Nur der verknüpfte Chat wird beantwortet. Befehle: /heute, /rest, /essen 600 Döner 30p, /gewicht 72,4, /bar 12 Döner, /training, /satz Bankdrücken 3x8 60, /gewohnheiten, /aufgabe …, /erledigt, /geld, /aktien, /woche, /pause, /coach an|aus. Eine bloße Zahl gilt als Gewicht, „+600 Döner“ als Essen. Buttons tragen Vorschläge direkt ein.
+- **Kalorien-Coach** (`src/lib/coach.ts`): Soll-Kurve 25 % bis 11 Uhr, 55 % bis 15 Uhr, 80 % bis 19 Uhr. Prüft um 11, 15, 19 und 21:15 Uhr und meldet sich nur bei mehr als 300 kcal Rückstand, höchstens 6 Nachrichten am Tag, Ruhezeit 22 bis 7 Uhr. Wiege-Erinnerung Mo/Mi/Fr 7:45, Wochenrückblick sonntags 18 Uhr mit Buttons für Wochenplan und Einkaufsliste. Einstellungen unter /alerts.
+- **Alert-Engine** (`src/lib/alerts.ts`): 16 eingebaute Regeln (Budget, Kontostand, Gehalt, Sparen, Ausreißer, neue Abos, Bargeld, Bankfreigabe, Monatsbericht, Reisen, Kategorien, Gewicht, gestern nichts geloggt, Trainingspause, Kursbewegung, Kursziel). Läuft stündlich, jede Meldung genau einmal (Dedupe), mehrere werden gebündelt. An/aus und Schwellen unter /alerts.
+- **KI-Agent** (`src/lib/agent.ts`): Claude, wenn `ANTHROPIC_API_KEY` gesetzt ist (Modell `claude-opus-5-5`, änderbar mit `AGENT_MODEL`, Server-Fallback bei Ablehnungen aktiv), sonst Mistral mit `MISTRAL_API_KEY` (`mistral-medium-latest`). `AGENT_PROVIDER=mistral|off` erzwingt eine Wahl, `AGENT_DAILY_LIMIT` (Standard 60) begrenzt Anfragen pro Tag. Der Agent nutzt alle MCP-Tools in-process: Lesen sowie Essen, Gewicht, Gewohnheiten, Bargeld und Training loggen laufen direkt, alles andere kommt als Ja/Nein-Button.
+- **Neu im Dashboard:** /training (PPL-Training mit Zielgewichten, Gewohnheiten), /alerts, /essen/woche (Wochenplan → Einkaufsliste), Finanzen-Reiter Reisen, Abos, Bargeld, Aktien (Kurse von Yahoo Finance ohne Schlüssel, werktags stündlich), PayPal-CSV-Zuordnung unter Umsätze, Geld- und Fitness-Karte auf Heute.

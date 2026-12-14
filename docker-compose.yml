@@ -24,6 +24,10 @@ services:
       PUBLIC_URL: https://${DOMAIN}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_PROVIDER: ${AGENT_PROVIDER:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_DAILY_LIMIT: ${AGENT_DAILY_LIMIT:-}
     volumes:
       - uploads:/app/uploads
     depends_on:
@@ -39,6 +43,10 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_PROVIDER: ${AGENT_PROVIDER:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_DAILY_LIMIT: ${AGENT_DAILY_LIMIT:-}
     volumes:
       - uploads:/app/uploads
     depends_on:

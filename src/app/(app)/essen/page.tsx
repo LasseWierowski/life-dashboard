@@ -1,4 +1,4 @@
-import { ChefHat, Plus, Scale, Target, Trash2 } from "lucide-react";
+import { CalendarRange, ChefHat, Plus, Scale, Target, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
   createFoodAction,
@@ -55,7 +55,11 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <PageHead area="food" title="Essen" sub={`${fmt(data.totals.kcal)} von ${fmt(data.target.kcal)} kcal`} />
+      <PageHead area="food" title="Essen" sub={`${fmt(data.totals.kcal)} von ${fmt(data.target.kcal)} kcal`}>
+        <Link className="button-outline" href="/essen/woche">
+          <CalendarRange aria-hidden /> Wochenplan
+        </Link>
+      </PageHead>
       <div className="grid cols-main-side area-food">
       <div className="stack-lg">
       <div className="day-nav">

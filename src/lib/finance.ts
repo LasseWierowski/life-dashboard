@@ -417,7 +417,7 @@ export async function recategorize(actor: Actor) {
 export function displayName(t: Pick<Tx, "counterparty" | "purpose" | "bookingText">) {
   const party = norm(t.counterparty);
   const purpose = norm(t.purpose);
-  const pp = purpose.match(/Ihr Einkauf bei ([^,]+?)(?:,|\s+EREF)/i)?.[1]?.trim();
+  const pp = (purpose.match(/\[PayPal: ([^,\]]+)/)?.[1] ?? purpose.match(/Ihr Einkauf bei ([^,]+?)(?:,|\s+EREF)/i)?.[1])?.trim();
   if (/paypal/i.test(party)) return pp ? `${pp} (PayPal)` : "PayPal";
   if (party && !GENERIC.test(party.toLowerCase())) return party;
   const merchant = purpose

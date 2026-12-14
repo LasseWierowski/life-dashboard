@@ -4,15 +4,20 @@ import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import { db } from "../src/db";
 import { events, reminders, tasks } from "../src/db/schema";
 import { embedPending, expiringFiles, markExpiryReminded, markIndexError, ocrPending } from "../src/lib/knowledge";
-import { nutritionDay, suggestions } from "../src/lib/nutrition";
+import { aiText } from "../src/lib/agent";
+import { flushAlerts, runAlerts } from "../src/lib/alerts";
+import { pollTelegram } from "../src/lib/bot";
+import { briefingExtras, coachCheck, COACH_KINDS, getCoach, weeklyReview, weighReminder } from "../src/lib/coach";
+import { habitsToday } from "../src/lib/fitness";
+import { listWatch, refreshQuotes } from "../src/lib/money";
 import { overdueTasks, todayOverview } from "../src/lib/services";
-import { notify } from "../src/lib/telegram";
+import { type Buttons, notify, sentToday } from "../src/lib/telegram";
 import { bankSession, syncBank } from "../src/lib/bank";
-import { berlinParts, fmtDay, fmtShort, fmtTime, TZ } from "../src/lib/time";
+import { berlinDay, berlinParts, fmtDay, fmtShort, fmtTime, TZ } from "../src/lib/time";
 
 // `--dry` gibt Nachrichten nur aus, statt sie zu senden (zum Testen mit --run).
 const dry = process.argv.includes("--dry");
-const send = dry ? async (kind: string, body: string) => console.log(`[${kind}]\n${body}`) : notify;
+const send = dry ? async (kind: string, body: string, buttons?: Buttons) => console.log(`[${kind}]\n${body}${buttons?.length ? `\n${buttons.flat().map((b) => `[${b.text}]`).join(" ")}` : ""}`) : notify;
 
 const isQuietHours = (d = new Date()) => {
   const h = berlinParts(d).hour;
@@ -54,7 +59,10 @@ async function morningBriefing() {
   const open = [...overdue, ...dueToday];
   lines.push("", open.length ? "Fällige Aufgaben:" : "Keine fälligen Aufgaben.");
   for (const t of open) lines.push(`• ${t.title}${t.dueAt && t.dueAt < start ? " (überfällig)" : ""}`);
-  await send("briefing", lines.join("\n"));
+  lines.push("", ...(await briefingExtras()));
+  const habits = await habitsToday();
+  const buttons = habits.filter((h) => !h.done).slice(0, 4).map((h) => [{ text: h.unit ? `${h.name} +${String(h.step).replace(".", ",")} ${h.unit}` : `${h.name} ✓`, data: `h:${h.id}` }]);
+  await send("briefing", lines.join("\n"), buttons);
 }
 
 async function overdueCheck() {
@@ -66,33 +74,33 @@ async function overdueCheck() {
   await send("overdue", lines.join("\n"));
 }
 
-// Ernährung: 14:00 Hinweis bei wenig geloggt, 20:00 Rest bis zum Ziel (nur wenn noch etwas offen ist).
-const LOW_INTAKE_KCAL = 1000;
-
-async function nutritionMidday() {
+// Kalorien-Coach: meldet sich nur, wenn Lasse hinter der Soll-Kurve liegt. Höchstens maxPerDay Nachrichten.
+async function coachSend(final: boolean) {
   if (isQuietHours()) return;
-  const d = await nutritionDay();
-  if (d.totals.kcal >= LOW_INTAKE_KCAL) return;
-  const lines = [
-    d.totals.kcal === 0 ? "Heute ist noch nichts geloggt." : `Bisher ${d.totals.kcal} kcal und ${Math.round(d.totals.protein)} g Protein geloggt.`,
-    `Für dein Ziel fehlen noch ${d.remaining.kcal} kcal und ${Math.round(d.remaining.protein)} g Protein. Zeit für eine richtige Mahlzeit.`,
-  ];
-  const ideas = await suggestions(d.remaining, 2);
-  if (ideas.length) lines.push("", "Idee: " + ideas.map((s) => `${s.label} (${s.kcal} kcal, ${Math.round(s.protein)} g P)`).join(" oder "));
-  await send("nutrition", lines.join("\n"));
+  const c = await getCoach();
+  if ((await sentToday(COACH_KINDS, berlinDay().start)) >= c.maxPerDay) return;
+  const msg = await coachCheck(final);
+  if (msg) await send("coach", msg.text, msg.buttons);
 }
 
-async function nutritionEvening() {
-  if (isQuietHours()) return;
-  const d = await nutritionDay();
-  const openKcal = d.remaining.kcal >= 100;
-  const openProtein = d.remaining.protein >= 10;
-  if (!openKcal && !openProtein) return;
-  const parts = [openKcal && `${d.remaining.kcal} kcal`, openProtein && `${Math.round(d.remaining.protein)} g Protein`].filter(Boolean);
-  const lines = [`Heute noch offen: ${parts.join(" und ")}.`];
-  const ideas = await suggestions(d.remaining, 2);
-  if (ideas.length) lines.push("Passt z. B.: " + ideas.map((s) => `${s.label} (${s.kcal} kcal, ${Math.round(s.protein)} g P)`).join(" oder "));
-  await send("nutrition", lines.join("\n"));
+async function weighMorning() {
+  const text = await weighReminder();
+  if (text) await send("weigh", text);
+}
+
+async function weekly() {
+  const r = await weeklyReview();
+  const tip = await aiText(`Hier ist mein Wochenrückblick. Gib mir genau einen konkreten, kurzen Tipp (max. 2 Sätze) für nächste Woche:\n\n${r.text}`);
+  await send("weekly", tip ? `${r.text}\n\nTipp: ${tip}` : r.text, r.buttons);
+}
+
+async function alertsTick() {
+  const res = await runAlerts(send);
+  if (res.errors.length) console.error("Alerts:", res.errors.join("; "));
+}
+
+async function stocksTick() {
+  if ((await listWatch()).length) await refreshQuotes();
 }
 
 // Wissen: OCR für Bilder/Scans und Embeddings nachziehen (nur mit MISTRAL_API_KEY).
@@ -120,9 +128,7 @@ async function fileExpiry() {
 async function bankDaily() {
   const s = await bankSession();
   if (!s) return;
-  const days = Math.ceil((new Date(s.validUntil).getTime() - Date.now()) / 86400_000);
-  if (days === 7 || days === 1) await send("bank", `Die Bankfreigabe für ${s.aspsp} läuft in ${days} Tag${days === 1 ? "" : "en"} ab. Im Dashboard unter Finanzen → Bank neu verbinden.`);
-  if (days <= 0) return;
+  if (new Date(s.validUntil).getTime() <= Date.now()) return; // Ablauf-Hinweis kommt über die Alert-Regel bank_consent
   try {
     await syncBank("system");
   } catch (e) {
@@ -135,8 +141,14 @@ const jobs: [string, string, () => Promise<void>][] = [
   ["reminders-tick", "* * * * *", sendDueReminders],
   ["morning-briefing", "30 7 * * *", morningBriefing],
   ["overdue-check", "0 18 * * *", overdueCheck],
-  ["nutrition-midday", "0 14 * * *", nutritionMidday],
-  ["nutrition-evening", "0 20 * * *", nutritionEvening],
+  ["coach-11", "0 11 * * *", () => coachSend(false)],
+  ["coach-15", "0 15 * * *", () => coachSend(false)],
+  ["coach-19", "0 19 * * *", () => coachSend(false)],
+  ["coach-2115", "15 21 * * *", () => coachSend(true)],
+  ["weigh-reminder", "45 7 * * *", weighMorning],
+  ["weekly-review", "0 18 * * 0", weekly],
+  ["alerts-tick", "5 * * * *", alertsTick],
+  ["stocks-tick", "50 * * * 1-5", stocksTick],
   ["knowledge-index", "* * * * *", knowledgeIndex],
   ["file-expiry", "0 9 * * *", fileExpiry],
 ];
@@ -160,10 +172,19 @@ for (const [name, cron, fn] of jobs) {
     await fn();
   });
 }
-console.log(`Worker läuft (${jobs.map((j) => `${j[0]} "${j[1]}"`).join(", ")}, ${TZ}). Telegram ${process.env.TELEGRAM_BOT_TOKEN ? "aktiv" : "nicht konfiguriert"}, Mistral ${process.env.MISTRAL_API_KEY ? "aktiv" : "nicht konfiguriert"}.`);
+// Telegram-Befehle und Buttons (Long-Polling). Aus mit TELEGRAM_POLLING=off.
+const poller = new AbortController();
+if (process.env.TELEGRAM_POLLING !== "off") pollTelegram(poller.signal).catch((e) => console.error("Telegram-Polling beendet:", e));
+// Um 7 Uhr wartende Alerts aus der Nacht nachschicken
+setInterval(() => {
+  if (!isQuietHours()) flushAlerts(send).catch((e) => console.error("Alerts nachsenden:", e));
+}, 10 * 60_000);
+
+console.log(`Worker läuft (${jobs.map((j) => `${j[0]} "${j[1]}"`).join(", ")}, ${TZ}). Telegram ${process.env.TELEGRAM_BOT_TOKEN ? "aktiv" : "nicht konfiguriert"}, Mistral ${process.env.MISTRAL_API_KEY ? "aktiv" : "nicht konfiguriert"}, KI-Agent ${process.env.ANTHROPIC_API_KEY ? "Claude" : process.env.MISTRAL_API_KEY ? "Mistral" : "aus"}.`);
 
 for (const sig of ["SIGTERM", "SIGINT"]) {
   process.on(sig, async () => {
+    poller.abort();
     await boss.stop({ graceful: true, timeout: 10_000 });
     process.exit(0);
   });

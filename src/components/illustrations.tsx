@@ -1,9 +1,9 @@
 // Kleine, eigene SVG-Illustrationen für leere Zustände und den Kopf der Heute-Seite.
 import type { Area } from "./areas";
 
-type Kind = "tasks" | "cal" | "food" | "shop" | "notes" | "files" | "goals" | "done";
+type Kind = "tasks" | "cal" | "food" | "shop" | "notes" | "files" | "goals" | "done" | "money" | "fit" | "alerts";
 
-const AREA: Record<Kind, Area> = { tasks: "tasks", cal: "cal", food: "food", shop: "shop", notes: "know", files: "know", goals: "goals", done: "tasks" };
+const AREA: Record<Kind, Area> = { tasks: "tasks", cal: "cal", food: "food", shop: "shop", notes: "know", files: "know", goals: "goals", done: "tasks", money: "money", fit: "fit", alerts: "alerts" };
 
 function Art({ kind }: { kind: Kind }) {
   const soft = { fill: "color-mix(in srgb, var(--area) 14%, transparent)" };
@@ -62,6 +62,28 @@ function Art({ kind }: { kind: Kind }) {
           <path d="M14 30a6 6 0 0 1 6-6h20l8 8h32a6 6 0 0 1 6 6v38a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6z" style={soft} />
           <path d="M14 30a6 6 0 0 1 6-6h20l8 8h32a6 6 0 0 1 6 6v38a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6z" {...line} />
           <path d="M50 46v20M41 56l9-10 9 10" {...line} />
+        </>
+      );
+    case "money":
+      return (
+        <>
+          <circle cx="50" cy="52" r="30" style={soft} />
+          <circle cx="50" cy="52" r="20" {...line} />
+          <path d="M56 44a8 8 0 1 0 0 16M40 49h12M40 55h12" {...line} />
+        </>
+      );
+    case "fit":
+      return (
+        <>
+          <rect x="14" y="30" width="72" height="44" rx="12" style={soft} />
+          <path d="M30 52h40M24 40v24M30 36v32M70 36v32M76 40v24" {...line} />
+        </>
+      );
+    case "alerts":
+      return (
+        <>
+          <circle cx="50" cy="50" r="32" style={soft} />
+          <path d="M36 62V48a14 14 0 0 1 28 0v14l4 5H32zM45 72a5 5 0 0 0 10 0" {...line} />
         </>
       );
     case "goals":

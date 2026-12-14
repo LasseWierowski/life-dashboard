@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, settings } from "@/db/schema";
 
@@ -36,8 +36,27 @@ export async function setChatId(chatId: string) {
   await db.insert(settings).values({ key: CHAT_KEY, value: chatId }).onConflictDoUpdate({ target: settings.key, set: { value: chatId } });
 }
 
+export type Button = { text: string; data: string };
+export type Buttons = Button[][];
+
+export const keyboard = (buttons?: Buttons) =>
+  buttons?.length ? { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data.slice(0, 64) }))) } : undefined;
+
+/** Antwort im verknüpften Chat, ohne Protokoll (für Bot-Antworten). */
+export async function sendChat(text: string, buttons?: Buttons) {
+  const chatId = await getChatId();
+  if (!chatId || !process.env.TELEGRAM_BOT_TOKEN) return null;
+  return tg<{ message_id: number }>("sendMessage", { chat_id: chatId, text: text.slice(0, 4000), reply_markup: keyboard(buttons), link_preview_options: { is_disabled: true } });
+}
+
+/** Nachrichten, die der Coach heute schon geschickt hat (für das Tageslimit). */
+export async function sentToday(kinds: string[], since: Date) {
+  const rows = await db.select({ kind: notifications.kind, sentAt: notifications.sentAt }).from(notifications).where(and(eq(notifications.status, "sent"), gte(notifications.sentAt, since)));
+  return rows.filter((r) => kinds.includes(r.kind)).length;
+}
+
 /** Schickt eine Nachricht an die verknüpfte Chat-ID und protokolliert sie in notifications. */
-export async function notify(kind: string, body: string) {
+export async function notify(kind: string, body: string, buttons?: Buttons) {
   const [n] = await db.insert(notifications).values({ channel: "telegram", kind, body }).returning();
   const chatId = await getChatId();
   if (!process.env.TELEGRAM_BOT_TOKEN || !chatId) {
@@ -45,7 +64,7 @@ export async function notify(kind: string, body: string) {
     return false;
   }
   try {
-    await tg("sendMessage", { chat_id: chatId, text: body, link_preview_options: { is_disabled: true } });
+    await tg("sendMessage", { chat_id: chatId, text: body.slice(0, 4000), reply_markup: keyboard(buttons), link_preview_options: { is_disabled: true } });
     await db.update(notifications).set({ status: "sent", sentAt: new Date() }).where(eq(notifications.id, n.id));
     return true;
   } catch (e) {

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import * as bank from "@/lib/bank";
 import * as fin from "@/lib/finance";
+import * as money from "@/lib/money";
 import { int, num, optStr, str } from "@/lib/form";
 
 const refresh = () => revalidatePath("/", "layout");
@@ -107,4 +108,84 @@ export async function disconnectBankAction() {
   await bank.disconnect("ui");
   refresh();
   back("bank");
+}
+
+// Reisen, Bargeld, Abos, PayPal, Aktien
+
+export async function saveTripAction(f: FormData) {
+  await requireUser();
+  await money.upsertTrip("ui", { id: int(f, "id"), name: str(f, "name"), startDate: str(f, "startDate"), endDate: optStr(f, "endDate"), budget: num(f, "budget") ?? 0, spent: num(f, "spent") ?? 0, note: optStr(f, "note") });
+  refresh();
+}
+
+export async function deleteTripAction(f: FormData) {
+  await requireUser();
+  await money.deleteTrip("ui", int(f, "id")!);
+  refresh();
+}
+
+export async function logCashAction(f: FormData) {
+  await requireUser();
+  const amount = num(f, "amount");
+  if (!amount) return;
+  await money.logCash("ui", { amount, note: optStr(f, "note"), day: optStr(f, "day") ?? undefined, category: optStr(f, "category") });
+  refresh();
+}
+
+export async function deleteCashAction(f: FormData) {
+  await requireUser();
+  await money.deleteCash("ui", int(f, "id")!);
+  refresh();
+}
+
+export async function ignoreAboAction(f: FormData) {
+  await requireUser();
+  await money.setAboIgnored("ui", str(f, "key"), str(f, "ignored") === "1");
+  refresh();
+}
+
+export async function importPaypalAction(f: FormData) {
+  await requireUser();
+  const file = f.get("file");
+  if (!(file instanceof File) || !file.size) back("umsaetze", { fehler: "Keine Datei ausgewählt" });
+  let msg: string;
+  try {
+    const r = await money.importPaypal("ui", await (file as File).text());
+    msg = `PayPal: ${r.matched} von ${r.rows} Zahlungen zugeordnet, ${r.categorized} neu kategorisiert`;
+  } catch (e) {
+    back("umsaetze", { fehler: (e as Error).message });
+    return;
+  }
+  refresh();
+  back("umsaetze", { ok: msg });
+}
+
+export async function saveWatchAction(f: FormData) {
+  await requireUser();
+  const symbol = str(f, "symbol");
+  if (!symbol) return;
+  await money.upsertWatch("ui", {
+    id: int(f, "id"),
+    symbol,
+    name: optStr(f, "name"),
+    shares: num(f, "shares"),
+    buyPrice: num(f, "buyPrice"),
+    alertPct: num(f, "alertPct") ?? 5,
+    above: num(f, "above"),
+    below: num(f, "below"),
+  });
+  refresh();
+}
+
+export async function deleteWatchAction(f: FormData) {
+  await requireUser();
+  await money.deleteWatch("ui", int(f, "id")!);
+  refresh();
+}
+
+export async function refreshQuotesAction() {
+  await requireUser();
+  const n = await money.refreshQuotes();
+  refresh();
+  back("aktien", { ok: `${n} Kurse aktualisiert` });
 }
