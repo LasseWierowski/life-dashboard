@@ -7,6 +7,7 @@ import { embedPending, expiringFiles, markExpiryReminded, markIndexError, ocrPen
 import { nutritionDay, suggestions } from "../src/lib/nutrition";
 import { overdueTasks, todayOverview } from "../src/lib/services";
 import { notify } from "../src/lib/telegram";
+import { bankSession, syncBank } from "../src/lib/bank";
 import { berlinParts, fmtDay, fmtShort, fmtTime, TZ } from "../src/lib/time";
 
 // `--dry` gibt Nachrichten nur aus, statt sie zu senden (zum Testen mit --run).
@@ -115,7 +116,22 @@ async function fileExpiry() {
   if (!dry) await markExpiryReminded(due.map((f) => f.id));
 }
 
+// Finanzen: Umsätze morgens von der Bank holen, 7 und 1 Tag vor Ablauf der Freigabe erinnern.
+async function bankDaily() {
+  const s = await bankSession();
+  if (!s) return;
+  const days = Math.ceil((new Date(s.validUntil).getTime() - Date.now()) / 86400_000);
+  if (days === 7 || days === 1) await send("bank", `Die Bankfreigabe für ${s.aspsp} läuft in ${days} Tag${days === 1 ? "" : "en"} ab. Im Dashboard unter Finanzen → Bank neu verbinden.`);
+  if (days <= 0) return;
+  try {
+    await syncBank("system");
+  } catch (e) {
+    console.error("Bank-Abruf:", e);
+  }
+}
+
 const jobs: [string, string, () => Promise<void>][] = [
+  ["bank-daily", "45 7 * * *", bankDaily],
   ["reminders-tick", "* * * * *", sendDueReminders],
   ["morning-briefing", "30 7 * * *", morningBriefing],
   ["overdue-check", "0 18 * * *", overdueCheck],

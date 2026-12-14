@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "build:scripts": "esbuild scripts/migrate.ts scripts/create-user.ts scripts/create-token.ts scripts/telegram.ts scripts/worker.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist-scripts --out-extension:.js=.mjs --external:@node-rs/argon2 --external:unpdf --external:mammoth --external:sharp --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
+    "build:scripts": "esbuild scripts/migrate.ts scripts/create-user.ts scripts/create-token.ts scripts/telegram.ts scripts/worker.ts scripts/finance-import.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist-scripts --out-extension:.js=.mjs --external:@node-rs/argon2 --external:unpdf --external:mammoth --external:sharp --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
     "start": "next start",
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",

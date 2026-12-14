@@ -36,6 +36,13 @@
       "when": 1797019963054,
       "tag": "0004_knowledge_files_images",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797287383540,
+      "tag": "0005_finance",
+      "breakpoints": true
     }
   ]
 }

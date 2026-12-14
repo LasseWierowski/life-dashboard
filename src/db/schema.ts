@@ -363,3 +363,54 @@ export const uploadLinks = pgTable("upload_links", {
   fileId: integer("file_id"),
   createdAt: created(),
 });
+
+// Finanzen (Beträge in Euro, Ausgaben negativ)
+
+export const financeIncomes = pgTable("finance_incomes", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(), // zugleich Kategorie der passenden Umsätze, z. B. „Gehalt“
+  amount: doublePrecision().notNull(), // erwarteter Nettobetrag pro Monat
+  note: text(),
+  position: integer().notNull().default(0),
+  active: boolean().notNull().default(true),
+});
+
+export const financeBudgets = pgTable("finance_budgets", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(), // zugleich Kategorie der passenden Umsätze
+  kind: text().notNull().default("expense"), // expense | saving
+  mode: text().notNull().default("percent"), // percent (vom Monatseinkommen) | fixed (Euro)
+  value: doublePrecision().notNull(),
+  target: doublePrecision(), // Sparziel (nur saving), z. B. 2000 € Notgroschen
+  startBalance: doublePrecision("start_balance").notNull().default(0), // schon vorhandener Stand eines Topfs
+  note: text(),
+  position: integer().notNull().default(0),
+});
+
+export const financeTransactions = pgTable(
+  "finance_transactions",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    bookedOn: date("booked_on").notNull(),
+    amount: doublePrecision().notNull(),
+    counterparty: text(),
+    purpose: text(),
+    bookingText: text("booking_text"),
+    balance: doublePrecision(),
+    category: text(),
+    categorySource: text("category_source").notNull().default("auto"), // auto | rule | manual
+    account: text(), // IBAN des eigenen Kontos
+    source: text().notNull().default("csv"), // csv | bank
+    hash: text().notNull().unique(), // gegen doppelte Importe
+    createdAt: created(),
+  },
+  (t) => [index("finance_tx_booked_idx").on(t.bookedOn), index("finance_tx_category_idx").on(t.category)],
+);
+
+/** Gelernte Zuordnungen: enthält Gegenseite oder Verwendungszweck `pattern`, gilt `category`. */
+export const financeRules = pgTable("finance_rules", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  pattern: text().notNull().unique(),
+  category: text().notNull(),
+  createdAt: created(),
+});

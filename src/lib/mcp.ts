@@ -1,5 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import * as bank from "./bank";
+import * as fin from "./finance";
 import * as kn from "./knowledge";
 import * as nut from "./nutrition";
 import * as svc from "./services";
@@ -74,7 +76,7 @@ export function createMcpServer() {
     { name: "life-dashboard", version: "1.0.0" },
     {
       instructions:
-        "Lasses Life Dashboard: Aufgaben, Projekte, Termine, Erinnerungen, Ziele, Ernährung (Lean Bulk: Mahlzeiten-Log, Rezepte, Makroziele, Gewicht) Einkaufslisten und eine Wissensdatenbank (Notizen und Dateien, durchsuchbar mit knowledge_search). Zeitzone Europe/Berlin. Nährwerte von Lebensmitteln gelten je 100 g. Für Fragen wie „was steht heute an“ zuerst today_overview.",
+        "Lasses Life Dashboard: Aufgaben, Projekte, Termine, Erinnerungen, Ziele, Ernährung (Lean Bulk: Mahlzeiten-Log, Rezepte, Makroziele, Gewicht) Einkaufslisten, Finanzen (Monatsplan mit Budgets in Prozent, Kontoumsätze, Spartöpfe) und eine Wissensdatenbank (Notizen und Dateien, durchsuchbar mit knowledge_search). Zeitzone Europe/Berlin. Nährwerte von Lebensmitteln gelten je 100 g. Für Fragen wie „was steht heute an“ zuerst today_overview.",
     },
   );
   const actor = "mcp" as const;
@@ -689,6 +691,101 @@ export function createMcpServer() {
       inputSchema: { id: z.number().int(), expires_at: dayStr.nullable() },
     },
     async (a) => ok(await kn.updateFile(actor, a.id, { expiresAt: a.expires_at })),
+  );
+
+  // Finanzen
+
+  const monthStr = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('Monat als "YYYY-MM", Standard aktueller Monat');
+
+  server.registerTool(
+    "finance_overview",
+    {
+      description:
+        "Finanzen eines Monats: Einnahmen und Ausgaben (Ist), jedes Budget mit Plan und Ist, Spartöpfe, Kontostand, Anzahl unkategorisierter Umsätze. Beträge in Euro.",
+      inputSchema: { month: monthStr.optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ month }) => {
+      const [o, p] = await Promise.all([fin.monthOverview(month), fin.pots()]);
+      return ok({
+        month: o.month,
+        inflow: o.inflow,
+        outflow: o.outflow,
+        saved: o.savedActual,
+        balance: o.balance,
+        uncategorized: o.uncategorized,
+        incomes: o.incomes.map((i) => ({ name: i.name, planned: i.amount, actual: i.actual })),
+        budgets: o.budgets.map((b) => ({ name: b.name, kind: b.kind, planned: b.monthly, actual: b.actual })),
+        outside_plan: o.other,
+        pots: p,
+      });
+    },
+  );
+
+  server.registerTool(
+    "finance_plan",
+    {
+      description:
+        "Monatsplan: Einkommen (netto) und Budgets. Budgets haben mode percent (Prozent vom Monatseinkommen) oder fixed (Euro); monthly ist der daraus berechnete Betrag. kind saving = Spartopf.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => ok(await fin.getPlan()),
+  );
+
+  server.registerTool(
+    "finance_income_set",
+    {
+      description: "Einkommensquelle anlegen oder ändern (nach Name). Der Name ist zugleich die Kategorie passender Eingänge. Prozent-Budgets skalieren automatisch mit.",
+      inputSchema: { name: z.string(), amount: z.number().describe("Netto pro Monat in Euro"), note: z.string().nullish(), active: z.boolean().optional() },
+    },
+    async (a) => ok(await fin.upsertIncome(actor, a)),
+  );
+
+  server.registerTool(
+    "finance_budget_set",
+    {
+      description: "Budget oder Spartopf anlegen oder ändern (nach Name).",
+      inputSchema: {
+        name: z.string(),
+        kind: z.enum(["expense", "saving"]).optional(),
+        mode: z.enum(["percent", "fixed"]).describe("percent = Prozent vom Monatseinkommen, fixed = Euro"),
+        value: z.number().min(0),
+        target: z.number().nullish().describe("Sparziel in Euro (nur saving)"),
+        start_balance: z.number().optional().describe("schon vorhandener Stand des Topfs"),
+        note: z.string().nullish(),
+      },
+    },
+    async (a) => ok(await fin.upsertBudget(actor, { name: a.name, kind: a.kind, mode: a.mode, value: a.value, target: a.target, startBalance: a.start_balance, note: a.note })),
+  );
+
+  server.registerTool(
+    "finance_transactions",
+    {
+      description: "Kontoumsätze (neueste zuerst). Ausgaben sind negativ. category \"-\" liefert unkategorisierte.",
+      inputSchema: { month: monthStr.optional(), category: z.string().optional(), query: z.string().optional(), limit: z.number().int().min(1).max(500).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => {
+      const rows = await fin.listTransactions({ month: a.month, category: a.category === "-" ? null : a.category, q: a.query, limit: a.limit ?? 100 });
+      return ok(rows.map((r) => ({ ...r, hash: undefined })));
+    },
+  );
+
+  server.registerTool(
+    "finance_categorize",
+    {
+      description:
+        "Kategorie eines Umsatzes setzen (Name eines Budgets, einer Einkommensquelle oder \"PayPal (unklar)\", \"Umbuchung\", \"Sonstige Einnahmen\"). Mit learn (Standard) gilt sie künftig für dieselbe Gegenseite.",
+      inputSchema: { id: z.number().int(), category: z.string().nullable(), learn: z.boolean().optional() },
+    },
+    async (a) => ok(await fin.setCategory(actor, a.id, a.category, a.learn ?? true)),
+  );
+
+  server.registerTool(
+    "finance_bank_sync",
+    { description: "Neue Umsätze von der verbundenen Bank abrufen (falls verbunden).", inputSchema: {} },
+    async () => ok(await bank.syncBank(actor)),
   );
 
   return server;

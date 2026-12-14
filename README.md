@@ -53,6 +53,8 @@ src/lib/search.ts   globale Suche (Cmd+K)
 src/lib/mcp.ts      MCP-Tools
 src/lib/time.ts     Zeitzonen-Helfer (Europe/Berlin)
 src/lib/tokens.ts   Bearer-/OAuth-Tokens (nur SHA-256-Hash in der DB)
+src/lib/finance.ts  Finanzen: Plan (Einkommen, Budgets in % oder €), CSV-Import, Kategorien, Monatsauswertung, Spartöpfe
+src/lib/bank.ts     Bankanbindung über Enable Banking (PSD2, nur lesen)
 src/lib/telegram.ts Telegram-Versand + notifications-Protokoll
 scripts/            migrate, create-user, create-token, telegram, worker (im Image als scripts/*.mjs gebündelt)
 ops/                deploy.sh, telegram-setup.sh, Backup-Script + systemd-Timer
@@ -116,6 +118,8 @@ Einkauf: `shopping_list_create|list|get|update`, `shopping_item_add` (mehrere au
 `shopping_item_check`, `shopping_item_remove`, `recipe_to_shopping_list`.
 Wissen: `knowledge_add|search|get|list|update|delete`, `file_list`, `file_get` (inkl. extrahiertem Text),
 `file_upload_link` (Einmal-Link, 30 min), `file_set_expiry`.
+Finanzen: `finance_overview` (Monat: Plan vs. Ist, Spartöpfe), `finance_plan`, `finance_income_set`, `finance_budget_set`,
+`finance_transactions`, `finance_categorize` (lernt die Gegenseite), `finance_bank_sync`.
 `today_overview` enthält zusätzlich Ernährungsstand, die aktuelle Einkaufsliste (= zuletzt bearbeitete, nicht archivierte)
 und Dokumente, die in 30 Tagen ablaufen.
 Zeitangaben ohne Offset gelten als Europe/Berlin.
@@ -138,6 +142,7 @@ Jobs (Worker, Europe/Berlin):
 | `nutrition-midday` | 14:00 | Hinweis, wenn heute < 1.000 kcal geloggt sind, mit 2 Vorschlägen |
 | `knowledge-index` | jede Minute | OCR für Bilder/Scans, Embeddings für neue Textstücke (nur mit Mistral-Key) |
 | `file-expiry` | 09:00 | Dokumente, die in ≤ 30 Tagen ablaufen (einmal pro Ablaufdatum) |
+| `bank-daily` | 07:45 | neue Umsätze von der Bank holen; 7 und 1 Tag vor Ablauf der Freigabe Hinweis |
 | `nutrition-evening` | 20:00 | Rest-kcal und Protein bis zum Ziel (nur wenn noch ≥ 100 kcal oder ≥ 10 g Protein offen) |
 
 Einmalig auslösen: `docker compose exec worker node scripts/worker.mjs --run morning-briefing`
@@ -209,3 +214,21 @@ docker stop restore-test
 Auf dem Server läuft bei Bedarf eine getrennte Kopie (eigene DB, nur `127.0.0.1:3100`):
 `/opt/ld-preview` mit `docker compose -p ldpreview -f docker-compose.yml -f /opt/ld-preview-override.yml up -d --build`.
 Browser-Tests laufen im Playwright-Container (`/opt/ld-e2e/e2e.mjs`) mit einem Testnutzer dieser Kopie.
+
+## Finanzen
+
+Seite `/finanzen` mit Übersicht (Monat: Budget vs. Ist, Spartöpfe, Verlauf), Plan (Einkommen und Budgets, jeweils in Prozent
+vom Monatseinkommen oder fester Betrag), Umsätze (Kategorien ändern, das Dashboard lernt die Gegenseite) und Bank.
+Die Kategorie eines Umsatzes ist der Name eines Budgets oder einer Einkommensquelle; dazu `PayPal (unklar)`,
+`Umbuchung` (zählt nicht) und `Sonstige Einnahmen`.
+
+CSV-Import: im UI unter Umsätze, oder per ssh:
+
+```bash
+ssh life-dashboard 'cd /opt/life-dashboard && docker compose exec -T app node scripts/finance-import.mjs' < export.csv
+```
+
+Bankanbindung (Enable Banking, „restricted mode“ für eigene Konten, kostenlos): Anwendung im Control Panel anlegen
+(Production, Redirect `https://<domain>/finanzen/bank/callback`), Konto unter „Link accounts“ freigeben,
+PEM nach `.credentials/enablebanking.pem`, Application-ID nach `.credentials/enablebanking-app-id.txt`, dann `./ops/bank-setup.sh`.
+Danach unter Finanzen → Bank verbinden. Die Freigabe gilt bis zu 180 Tage.
