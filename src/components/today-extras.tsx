@@ -61,7 +61,7 @@ export async function TodayFigures({ weight, shopping }: { weight: Weight; shopp
       {habit ? (
         <Fig
           label={habit.name}
-          href="/training"
+          href="/gewohnheiten"
           value={habit.unit ? `${nf.format(habit.value)} ${habit.unit}` : habit.done ? "erledigt" : "offen"}
           sub={habit.unit ? <>von <span className="plan">{nf.format(habit.target)} {habit.unit}</span> heute</> : habit.streak > 1 ? `${habit.streak} Tage in Folge` : "heute"}
         />
