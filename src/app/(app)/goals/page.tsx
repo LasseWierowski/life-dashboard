@@ -1,4 +1,4 @@
-import { Check, Plus, RotateCcw, Target } from "lucide-react";
+import { Check, Plus, RotateCcw } from "lucide-react";
 import { createGoalAction, setGoalStatusAction } from "@/app/(app)/actions";
 import { EmptyState } from "@/components/illustrations";
 import { CardHead, PageHead } from "@/components/page-head";
@@ -13,16 +13,14 @@ export default async function GoalsPage() {
 
   return (
     <>
-      <PageHead area="goals" title="Goals" sub={`${active.length} aktiv${done.length ? `, ${done.length} erreicht` : ""}`} />
+      <PageHead area="goals" title="Ziele" sub={`${active.length} aktiv${done.length ? `, ${done.length} erreicht` : ""}`} />
       <div className="grid cols-main-side area-goals">
         <div className="stack-lg">
           {active.length ? (
             <ul className="list card">
               {active.map((g) => (
                 <li key={g.id} className="row">
-                  <span className="card-head-icon">
-                    <Target aria-hidden />
-                  </span>
+                  <span className="goal-dot" />
                   <span className="row-main">
                     <span className="row-title">{g.title}</span>
                     <span className="row-meta">

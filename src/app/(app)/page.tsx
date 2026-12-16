@@ -1,155 +1,154 @@
-import { CalendarDays, FileClock, ListTodo, Scale } from "lucide-react";
+import { FileClock } from "lucide-react";
 import Link from "next/link";
 import { EventRow } from "@/components/events";
-import { dayPhase, EmptyState, SkyScene } from "@/components/illustrations";
-import { fmt, TodayCard } from "@/components/nutrition";
-import { CardHead } from "@/components/page-head";
-import { ShoppingWidget } from "@/components/shopping";
+import { EmptyState } from "@/components/illustrations";
+import { TodayCard, WeightPlanChart } from "@/components/nutrition";
 import { TaskRow } from "@/components/tasks";
-import { FitnessCard, MoneyCard } from "@/components/today-extras";
+import { TodayFigures } from "@/components/today-extras";
 import { requireUser } from "@/lib/auth";
 import { expiringFiles } from "@/lib/knowledge";
-import { todayCard } from "@/lib/nutrition";
+import { todayCard, weightHistory } from "@/lib/nutrition";
 import { listGoals, todayOverview } from "@/lib/services";
 import { latestList } from "@/lib/shopping";
 
-function greeting(hour: number) {
-  if (hour < 5) return "Gute Nacht";
-  if (hour < 11) return "Guten Morgen";
-  if (hour < 18) return "Hallo";
-  return "Guten Abend";
-}
-
-const fmtDate = (d: string) => new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(d));
+const nf = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+const fmtDate = (d: string) => new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(d));
 
 export default async function TodayPage() {
-  const user = await requireUser();
-  const [today, card, list, goals, expiring] = await Promise.all([todayOverview(), todayCard(), latestList(), listGoals("active"), expiringFiles(30)]);
+  await requireUser();
+  const [today, card, list, goals, expiring, history] = await Promise.all([
+    todayOverview(),
+    todayCard(),
+    latestList(),
+    listGoals("active"),
+    expiringFiles(30),
+    weightHistory(180),
+  ]);
   const tasks = [...today.overdue, ...today.dueToday];
-  const now = new Date();
-  const tz = "Europe/Berlin";
-  const hour = Number(new Intl.DateTimeFormat("de-DE", { hour: "numeric", hour12: false, timeZone: tz }).format(now));
-  const date = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: tz }).format(now);
-  const name = user.username.charAt(0).toUpperCase() + user.username.slice(1);
-  const phase = dayPhase(hour);
-  const w = card.weight;
+  const date = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" }).format(new Date());
+  const shopping = list ? { id: list.id, name: list.name, open: list.items.filter((i) => !i.checked).length } : null;
 
   return (
     <>
-      <section className={`hero hero-${phase}`}>
-        <div>
-          <h1 className="page-title">
-            {greeting(hour)}, {name}
-          </h1>
-          <p className="page-sub">{date}</p>
-        </div>
-        <SkyScene phase={phase} />
-      </section>
+      <header className="page-head">
+        <h1 className="page-title">{date}</h1>
+      </header>
 
-      <div className="grid dash">
-        <div className="span-8">
-          <TodayCard card={card} />
-        </div>
-        <div className="span-4">
-          <ShoppingWidget list={list} />
-        </div>
+      <TodayCard card={card} />
 
-        <div className="span-4 stack-lg">
-          <section className="card">
-            <CardHead area="cal" Icon={CalendarDays} title="Termine heute">
-              <Link href="/kalender">Kalender →</Link>
-            </CardHead>
-            {today.events.length ? (
-              <ul className="list">
-                {today.events.map((e) => (
-                  <EventRow key={e.id} event={e} />
-                ))}
-              </ul>
-            ) : (
-              <EmptyState kind="cal" title="Keine Termine heute" />
-            )}
-          </section>
-          <FitnessCard />
-        </div>
-
-        <div className="span-4 stack-lg">
-          <section className="card area-tasks">
-            <CardHead area="tasks" Icon={ListTodo} title="Fällige Aufgaben">
-              <Link href="/aufgaben">Alle →</Link>
-            </CardHead>
-            {tasks.length ? (
-              <ul className="list">
-                {tasks.map((t) => (
-                  <TaskRow key={t.id} task={t} />
-                ))}
-              </ul>
-            ) : (
-              <EmptyState kind="done" title="Nichts fällig">
-                <Link href="/aufgaben">Alle Aufgaben ansehen</Link>
-              </EmptyState>
-            )}
-          </section>
-          <MoneyCard />
-        </div>
-
-        <div className="span-4 stack-lg">
-          <section className="card">
-            <CardHead area="food" Icon={Scale} title="Gewicht">
-              <Link href="/essen#gewicht">Verlauf →</Link>
-            </CardHead>
-            <div className="macro-head">
-              <span>
-                <strong style={{ fontSize: 22 }}>{w.latest ? `${fmt(w.latest.kg)} kg` : "–"}</strong>
-              </span>
-              <span className="muted small">Ziel {fmt(w.goalKg)} kg</span>
-            </div>
-            <div className="bar">
-              <div className="bar-fill bar-protein" style={{ width: `${w.progressPct}%` }} />
-            </div>
-            <p className="muted small" style={{ marginTop: 6 }}>
-              {w.latest ? `${w.progressPct} % geschafft${w.pace != null ? ` · Tempo ${w.pace > 0 ? "+" : ""}${fmt(w.pace)} kg/Monat` : ""}` : "Noch kein Gewicht eingetragen."}
-            </p>
-          </section>
-
-          <section className="card">
-            <CardHead area="goals" title="Goals">
-              <Link href="/goals">Alle →</Link>
-            </CardHead>
-            {goals.length ? (
-              <ul className="list">
-                {goals.slice(0, 4).map((g) => (
-                  <li key={g.id} className="row row-compact goal">
-                    <span className="goal-dot" />
-                    <span className="row-main">
-                      <span className="row-title">{g.title}</span>
-                      {g.targetDate && <span className="row-meta">bis {fmtDate(g.targetDate)}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState kind="goals" title="Noch keine Ziele">
-                <Link href="/goals">Ziel anlegen</Link>
-              </EmptyState>
-            )}
-          </section>
-
-          {expiring.length > 0 && (
-            <section className="card">
-              <CardHead area="know" Icon={FileClock} title="Läuft bald ab" />
-              <ul className="list">
-                {expiring.map((f) => (
-                  <li key={f.id} className="row row-compact">
-                    <Link href={`/wissen/datei/${f.id}`} className="row-main">
-                      <span className="row-title">{f.name}</span>
-                      <span className="row-meta">{fmtDate(f.expiresAt!)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
+      <div className="grid cols-2" style={{ margin: "36px 0" }}>
+        <section>
+          <div className="block-head">
+            <h2 className="block-title">Termine</h2>
+            <Link className="block-link" href="/kalender">
+              Kalender
+            </Link>
+          </div>
+          {today.events.length ? (
+            <ul className="rows">
+              {today.events.map((e) => (
+                <EventRow key={e.id} event={e} />
+              ))}
+            </ul>
+          ) : (
+            <EmptyState kind="cal" title="Keine Termine heute" />
           )}
-        </div>
+        </section>
+
+        <section>
+          <div className="block-head">
+            <h2 className="block-title">Fällig</h2>
+            <Link className="block-link" href="/aufgaben">
+              Alle Aufgaben
+            </Link>
+          </div>
+          {tasks.length ? (
+            <ul className="rows">
+              {tasks.map((t) => (
+                <TaskRow key={t.id} task={t} />
+              ))}
+            </ul>
+          ) : (
+            <EmptyState kind="done" title="Nichts fällig" />
+          )}
+        </section>
+      </div>
+
+      <TodayFigures weight={card.weight} shopping={shopping} />
+
+      <div className="grid cols-8-4" style={{ marginTop: 36 }}>
+        <section className="card">
+          <div className="block-head">
+            <h2 className="block-title">Gewicht gegen Plan</h2>
+            <Link className="block-link" href="/essen#gewicht">
+              Verlauf
+            </Link>
+          </div>
+          {card.weight.latest ? (
+            <>
+              <div className="figure-row">
+                <span className="figure-big">{nf.format(card.weight.latest.kg)} kg</span>
+                <span className="small muted">
+                  {card.weight.deltaToPlan != null && card.weight.deltaToPlan !== 0
+                    ? `${nf.format(Math.abs(card.weight.deltaToPlan))} kg ${card.weight.deltaToPlan < 0 ? "hinter" : "vor"} dem Plan`
+                    : "genau im Plan"}
+                </span>
+              </div>
+              <WeightPlanChart history={history} />
+              <div className="chart-legend">
+                <span>
+                  <i />
+                  Gemessen
+                </span>
+                <span className="plan">
+                  <i />
+                  Plan {history.plan.rateKgPerMonth > 0 ? "+" : ""}
+                  {nf.format(history.plan.rateKgPerMonth)} kg/Monat
+                </span>
+              </div>
+            </>
+          ) : (
+            <EmptyState kind="food" title="Noch kein Gewicht eingetragen">
+              <Link href="/essen#gewicht">Jetzt wiegen</Link>
+            </EmptyState>
+          )}
+        </section>
+
+        <section>
+          <div className="block-head">
+            <h2 className="block-title">Ziele</h2>
+            <Link className="block-link" href="/goals">
+              Alle
+            </Link>
+          </div>
+          {goals.length ? (
+            <ul className="rows">
+              {goals.slice(0, 4).map((g) => (
+                <li key={g.id} className="row">
+                  <span className="row-main">
+                    <span className="row-title">{g.title}</span>
+                    <span className="row-meta">
+                      {g.targetDate && <span>bis {fmtDate(g.targetDate)}</span>}
+                      {g.description && <span>{g.description}</span>}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState kind="goals" title="Noch keine Ziele">
+              <Link href="/goals">Ziel anlegen</Link>
+            </EmptyState>
+          )}
+          {expiring.map((f) => (
+            <p className="notice" key={f.id}>
+              <FileClock aria-hidden />
+              <Link href={`/wissen/datei/${f.id}`}>
+                {f.name} läuft am {fmtDate(f.expiresAt!)} ab
+              </Link>
+            </p>
+          ))}
+        </section>
       </div>
     </>
   );

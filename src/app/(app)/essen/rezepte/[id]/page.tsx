@@ -124,8 +124,8 @@ export default async function RecipePage({ params, searchParams }: { params: Pro
                   <form action={updateRecipeItemAction} className="grams-form">
                     <input type="hidden" name="id" value={i.id} />
                     <input className="input input-grams" name="grams" inputMode="decimal" defaultValue={i.grams} aria-label={`Gramm ${i.name}`} />
-                    <button className="button-ghost" type="submit">
-                      g ✓
+                    <button className="button-ghost" type="submit" aria-label={`Gramm für ${i.name} speichern`}>
+                      g
                     </button>
                   </form>
                   <form action={removeRecipeItemAction}>

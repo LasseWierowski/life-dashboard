@@ -1,9 +1,9 @@
 "use client";
 
-import { Ellipsis, LogOut, Search, Sparkles } from "lucide-react";
+import { Ellipsis, LogOut, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { logout } from "@/app/login/actions";
 import { AREAS } from "./areas";
 import { openSearch } from "./command-palette";
@@ -12,6 +12,15 @@ import { openSearch } from "./command-palette";
 const MOBILE_TABS = 5;
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/"));
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75" />
+      <circle cx="12" cy="12" r="3.2" fill="var(--accent)" />
+    </svg>
+  );
+}
 
 export function Nav() {
   const pathname = usePathname();
@@ -22,21 +31,17 @@ export function Nav() {
   return (
     <nav className="nav">
       <div className="nav-brand">
-        <span className="nav-brand-mark">
-          <Sparkles aria-hidden />
-        </span>
+        <Mark />
         Life Dashboard
       </div>
-      {AREAS.map(({ area, href, label, Icon }, i) => (
-        <Link
-          key={href}
-          href={href}
-          className={`nav-link area-${area}${i >= MOBILE_TABS ? " nav-extra" : ""}`}
-          aria-current={isActive(pathname, href) ? "page" : undefined}
-        >
-          <Icon aria-hidden />
-          <span>{label}</span>
-        </Link>
+      {AREAS.map(({ href, label, group, Icon }, i) => (
+        <Fragment key={href}>
+          {AREAS[i - 1]?.group !== group && <span className="nav-group-label">{group}</span>}
+          <Link href={href} className={`nav-link${i >= MOBILE_TABS ? " nav-extra" : ""}`} aria-current={isActive(pathname, href) ? "page" : undefined}>
+            <Icon aria-hidden />
+            <span>{label}</span>
+          </Link>
+        </Fragment>
       ))}
       <button type="button" className="nav-link nav-more" aria-expanded={moreOpen} aria-current={extraActive ? "page" : undefined} onClick={() => setMoreOpen((o) => !o)}>
         <Ellipsis aria-hidden />
@@ -58,15 +63,8 @@ export function Nav() {
               <Search aria-hidden />
               <span>Suche</span>
             </button>
-            {extra.map(({ area, href, label, Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                className={`nav-sheet-link area-${area}`}
-                role="menuitem"
-                onClick={() => setMoreOpen(false)}
-                aria-current={isActive(pathname, href) ? "page" : undefined}
-              >
+            {extra.map(({ href, label, Icon }) => (
+              <Link key={href} href={href} className="nav-sheet-link" role="menuitem" onClick={() => setMoreOpen(false)} aria-current={isActive(pathname, href) ? "page" : undefined}>
                 <Icon aria-hidden />
                 <span>{label}</span>
               </Link>
@@ -83,7 +81,7 @@ export function Nav() {
       <div className="nav-bottom">
         <form action={logout}>
           <button className="nav-link" type="submit" style={{ width: "100%" }}>
-            <LogOut aria-hidden style={{ color: "var(--muted)" }} />
+            <LogOut aria-hidden />
             <span>Abmelden</span>
           </button>
         </form>

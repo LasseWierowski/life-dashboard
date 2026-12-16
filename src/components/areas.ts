@@ -2,17 +2,17 @@ import { Bell, BookOpen, CalendarDays, Dumbbell, ListTodo, type LucideIcon, Shop
 
 export type Area = "today" | "tasks" | "cal" | "food" | "shop" | "know" | "goals" | "money" | "fit" | "alerts";
 
-export const AREAS: { area: Area; href: string; label: string; Icon: LucideIcon }[] = [
-  { area: "today", href: "/", label: "Heute", Icon: Sun },
-  { area: "tasks", href: "/aufgaben", label: "Aufgaben", Icon: ListTodo },
-  { area: "cal", href: "/kalender", label: "Kalender", Icon: CalendarDays },
-  { area: "food", href: "/essen", label: "Essen", Icon: UtensilsCrossed },
-  { area: "shop", href: "/einkauf", label: "Einkauf", Icon: ShoppingBasket },
-  { area: "money", href: "/finanzen", label: "Finanzen", Icon: Wallet },
-  { area: "fit", href: "/training", label: "Fitness", Icon: Dumbbell },
-  { area: "know", href: "/wissen", label: "Wissen", Icon: BookOpen },
-  { area: "goals", href: "/goals", label: "Goals", Icon: Target },
-  { area: "alerts", href: "/alerts", label: "Alerts", Icon: Bell },
+export const AREAS: { area: Area; href: string; label: string; group: string; Icon: LucideIcon }[] = [
+  { area: "today", href: "/", label: "Heute", group: "Tag", Icon: Sun },
+  { area: "tasks", href: "/aufgaben", label: "Aufgaben", group: "Tag", Icon: ListTodo },
+  { area: "cal", href: "/kalender", label: "Kalender", group: "Tag", Icon: CalendarDays },
+  { area: "food", href: "/essen", label: "Essen", group: "Alltag", Icon: UtensilsCrossed },
+  { area: "shop", href: "/einkauf", label: "Einkauf", group: "Alltag", Icon: ShoppingBasket },
+  { area: "fit", href: "/training", label: "Training", group: "Alltag", Icon: Dumbbell },
+  { area: "money", href: "/finanzen", label: "Finanzen", group: "Überblick", Icon: Wallet },
+  { area: "goals", href: "/goals", label: "Ziele", group: "Überblick", Icon: Target },
+  { area: "know", href: "/wissen", label: "Wissen", group: "Überblick", Icon: BookOpen },
+  { area: "alerts", href: "/alerts", label: "Alerts", group: "Überblick", Icon: Bell },
 ];
 
 export const areaOf = (a: Area) => AREAS.find((x) => x.area === a)!;

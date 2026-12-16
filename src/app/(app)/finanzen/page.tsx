@@ -287,18 +287,18 @@ function HistoryChart({ data }: { data: { month: string; inflow: number; outflow
     <>
       <div className="fin-legend">
         <span>
-          <i style={{ background: "#2f6fde" }} />
+          <i style={{ background: "var(--text-2)" }} />
           Einnahmen
         </span>
         <span>
-          <i style={{ background: "var(--c-money)" }} />
+          <i style={{ background: "var(--accent)" }} />
           Ausgaben
         </span>
       </div>
       <svg className="fin-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Einnahmen und Ausgaben pro Monat">
         {Array.from({ length: top / step + 1 }, (_, i) => i * step).map((v) => (
           <g key={v}>
-            <line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="var(--border)" />
+            <line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="var(--line)" />
             <text x={L - 6} y={y(v) + 3} textAnchor="end">
               {v.toLocaleString("de-DE")}
             </text>
@@ -309,8 +309,8 @@ function HistoryChart({ data }: { data: { month: string; inflow: number; outflow
           return (
             <g key={d.month}>
               <title>{`${monthLabel(d.month)}: Einnahmen ${eur(d.inflow)}, Ausgaben ${eur(d.outflow)}`}</title>
-              <rect x={cx - bw - 1} y={y(d.inflow)} width={bw} height={y(0) - y(d.inflow)} rx={3} fill="#2f6fde" />
-              <rect x={cx + 1} y={y(d.outflow)} width={bw} height={y(0) - y(d.outflow)} rx={3} fill="var(--c-money)" />
+              <rect x={cx - bw - 1} y={y(d.inflow)} width={bw} height={y(0) - y(d.inflow)} rx={2} fill="var(--text-2)" />
+              <rect x={cx + 1} y={y(d.outflow)} width={bw} height={y(0) - y(d.outflow)} rx={2} fill="var(--accent)" />
               <text x={cx} y={H - 5} textAnchor="middle">
                 {monthShort(d.month)}
               </text>
@@ -322,8 +322,8 @@ function HistoryChart({ data }: { data: { month: string; inflow: number; outflow
   );
 }
 
-const SPLIT_COLORS = ["#8c8f94", "#a2a5aa", "#b4b7bb", "#c4c6c9", "#989ba0", "#adb0b4", "#bcbec2", "#cfd1d3"];
-const SAVE_COLORS = ["#2f6fde", "#0e9488", "#d97706", "#7656d8"];
+const SPLIT_COLORS = [60, 48, 38, 30, 54, 43, 34, 26].map((p) => `color-mix(in srgb, var(--text) ${p}%, var(--card))`);
+const SAVE_COLORS = [100, 72, 52, 36].map((p) => `color-mix(in srgb, var(--plan) ${p}%, var(--card))`);
 
 function PlanTab({ plan }: { plan: fin.Plan }) {
   const expenses = plan.budgets.filter((b) => b.kind === "expense");
@@ -331,7 +331,7 @@ function PlanTab({ plan }: { plan: fin.Plan }) {
   const segs = [
     ...expenses.map((b, i) => ({ name: b.name, v: b.monthly, c: SPLIT_COLORS[i % SPLIT_COLORS.length] })),
     ...savings.map((b, i) => ({ name: b.name, v: b.monthly, c: SAVE_COLORS[i % SAVE_COLORS.length] })),
-    ...(plan.rest > 0 ? [{ name: "Puffer", v: plan.rest, c: "var(--border)" }] : []),
+    ...(plan.rest > 0 ? [{ name: "Puffer", v: plan.rest, c: "var(--line)" }] : []),
   ];
   return (
     <div className="stack-lg">

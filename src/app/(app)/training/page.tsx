@@ -213,7 +213,7 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
               <Settings2 aria-hidden style={{ width: 15, height: 15, verticalAlign: -2 }} /> Gewohnheiten verwalten
             </summary>
             {allHabits.map((h) => (
-              <form key={h.id} action={saveHabitAction} className="stack" style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
+              <form key={h.id} action={saveHabitAction} className="stack" style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
                 <input type="hidden" name="id" value={h.id} />
                 <div className="field-row">
                   <input className="input" name="name" defaultValue={h.name} aria-label="Name" />

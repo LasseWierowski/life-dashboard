@@ -1,8 +1,7 @@
-import { Dumbbell, Flame, ListTodo, Plus, Scale, Zap } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { logSuggestionAction } from "@/app/(app)/essen/actions";
 import type { Macros, todayCard, weightHistory } from "@/lib/nutrition";
-import { fmtTime } from "@/lib/time";
 
 const nf = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 export const fmt = (n: number) => nf.format(n);
@@ -65,75 +64,64 @@ export function MacroBars({ totals, target }: { totals: Macros; target: Macros }
 
 type Card = Awaited<ReturnType<typeof todayCard>>;
 
-/** „Heute noch“: was bis zum Ziel fehlt, Vorschläge zum direkten Loggen und Tagesstatus. */
+/** Die dunkle Box der Heute-Seite: was bis zum Ziel fehlt, daneben drei Vorschläge zum Loggen. */
 export function TodayCard({ card }: { card: Card }) {
   const { remaining, totals } = card.day;
   const done = remaining.kcal === 0 && remaining.protein === 0;
-  const w = card.weight;
   return (
-    <section className="card card-dark today-card">
-      <div className="today-head">
-        <span className="today-label">
-          <Flame aria-hidden /> Heute noch
-        </span>
-        <Link href="/essen" className="today-link">
-          Essen →
-        </Link>
+    <section className="lead">
+      <div className="lead-head">
+        <span>Heute noch</span>
+        <Link href="/essen">Essen</Link>
       </div>
-      {done ? (
-        <div className="today-big">Ziel erreicht</div>
-      ) : (
-        <div className="today-big">
-          {fmt(remaining.kcal)} <span className="today-unit">kcal</span>
-          <span className="today-sep">·</span>
-          {fmt(Math.round(remaining.protein))} <span className="today-unit">g Protein</span>
-        </div>
-      )}
-      <p className="today-sentence">{card.sentence}</p>
 
-      {card.suggestions.length > 0 && (
-        <ul className="today-suggestions">
+      <div>
+        {done ? (
+          <div className="lead-figure">
+            <span className="lead-num">Ziel erreicht</span>
+          </div>
+        ) : (
+          <>
+            <div className="lead-figure">
+              <span className="lead-num">{fmt(remaining.kcal)}</span>
+              <span className="lead-unit">kcal</span>
+            </div>
+            <div className="lead-figure">
+              <span className="lead-num">{fmt(Math.round(remaining.protein))}</span>
+              <span className="lead-unit">g Protein</span>
+            </div>
+          </>
+        )}
+        {totals.kcal > 0 && (
+          <div className="lead-eaten">
+            <span>Gegessen</span>
+            <b>{fmt(totals.kcal)} kcal</b>
+            <b>{fmt(Math.round(totals.protein))} g Protein</b>
+          </div>
+        )}
+      </div>
+
+      {card.suggestions.length > 0 ? (
+        <ul className="lead-rows">
           {card.suggestions.map((s) => (
             <li key={`${s.kind}-${s.id}`}>
-              <form action={logSuggestionAction} className="suggestion">
+              <form action={logSuggestionAction} className="lead-row">
                 <input type="hidden" name="kind" value={s.kind} />
                 <input type="hidden" name="id" value={s.id} />
-                <span className="suggestion-main">
-                  <span>{s.label}</span>
-                  <span className="suggestion-meta">
-                    {s.amount} · {fmt(s.kcal)} kcal · {fmt(Math.round(s.protein))} g P
-                  </span>
-                </span>
-                <button className="suggestion-add" type="submit" aria-label={`${s.label} loggen`}>
+                <span className="lead-name">{s.label}</span>
+                <span className="lead-val amount">{s.amount}</span>
+                <span className="lead-val kcal">{fmt(s.kcal)} kcal</span>
+                <span className="lead-val prot">{fmt(Math.round(s.protein))} g P</span>
+                <button className="lead-add" type="submit" aria-label={`${s.label} loggen`}>
                   <Plus aria-hidden />
                 </button>
               </form>
             </li>
           ))}
         </ul>
+      ) : (
+        <p className="lead-empty">Keine Vorschläge mehr für heute.</p>
       )}
-
-      <dl className="today-stats">
-        <div>
-          <dt><Zap aria-hidden /> Protein-Streak</dt>
-          <dd>
-            {card.streak} {card.streak === 1 ? "Tag" : "Tage"}
-          </dd>
-        </div>
-        <div>
-          <dt><Dumbbell aria-hidden /> Training</dt>
-          <dd>{card.training.length ? card.training.map((e) => (e.allDay ? e.title : `${e.title} ${fmtTime(e.startsAt)}`)).join(", ") : "Ruhetag"}</dd>
-        </div>
-        <div>
-          <dt><Scale aria-hidden /> Gewicht</dt>
-          <dd>{w.latest ? `${fmt(w.latest.kg)} kg · ${w.progressPct} %` : "–"}</dd>
-        </div>
-        <div>
-          <dt><ListTodo aria-hidden /> Aufgaben</dt>
-          <dd>{card.tasks.total ? `${card.tasks.done}/${card.tasks.total} erledigt` : "keine fällig"}</dd>
-        </div>
-      </dl>
-      {totals.kcal > 0 && <p className="today-foot">Gegessen: {fmt(totals.kcal)} kcal · {fmt(Math.round(totals.protein))} g Protein</p>}
     </section>
   );
 }
@@ -158,6 +146,60 @@ export function WeightChart({ history }: { history: History }) {
     <svg viewBox={`0 0 ${W} ${H}`} className="weight-chart" preserveAspectRatio="none" role="img" aria-label="Gewichtsverlauf gegen Plan">
       <polyline points={line("planned")} className="weight-plan" />
       <polyline points={line("kg")} className="weight-line" />
+    </svg>
+  );
+}
+
+/** Die eine Kurve der Heute-Seite: gemessenes Gewicht gegen den Plan. */
+export function WeightPlanChart({ history }: { history: History }) {
+  const pts = history.entries;
+  if (pts.length < 2) return null;
+  const X0 = 10;
+  const X1 = 710;
+  const Y0 = 28;
+  const Y1 = 240;
+  const all = pts.flatMap((p) => [p.kg, p.planned]);
+  const lo = Math.floor(Math.min(...all) * 2) / 2 - 0.5;
+  const hi = Math.ceil(Math.max(...all) * 2) / 2 + 0.5;
+  const t0 = Date.parse(pts[0].date);
+  const t1 = Date.parse(pts.at(-1)!.date);
+  const x = (d: string) => X0 + ((Date.parse(d) - t0) / Math.max(1, t1 - t0)) * (X1 - X0);
+  const y = (kg: number) => Y1 - ((kg - lo) / (hi - lo)) * (Y1 - Y0);
+  const line = (key: "kg" | "planned") => pts.map((p) => `${x(p.date).toFixed(1)},${y(p[key]).toFixed(1)}`).join(" ");
+  const ticks: number[] = [];
+  for (let v = Math.ceil(lo); v <= hi; v++) ticks.push(v);
+  const months = pts
+    .map((p) => p.date.slice(0, 7))
+    .filter((m, i, a) => a.indexOf(m) === i)
+    .slice(1)
+    .map((m) => ({ m, at: x(pts.find((p) => p.date.startsWith(m))!.date) }));
+  const fmtMonth = (m: string) => new Intl.DateTimeFormat("de-DE", { month: "short", timeZone: "UTC" }).format(new Date(`${m}-01`));
+  const fmtDay = (d: string) => new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d));
+
+  return (
+    <svg className="chart" viewBox="0 0 720 268" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Gewichtsverlauf gegen Plan">
+      {ticks.map((v) => (
+        <g key={v}>
+          <line className="chart-grid" x1={X0} y1={y(v)} x2={X1} y2={y(v)} />
+          <text className="chart-label" x={X0} y={y(v) - 5.7}>
+            {fmt(v)}
+          </text>
+        </g>
+      ))}
+      <polyline className="chart-plan" points={line("planned")} />
+      <polyline className="chart-line" points={line("kg")} />
+      <circle className="chart-dot" cx={X1} cy={y(pts.at(-1)!.kg)} r={4} />
+      <text className="chart-label" x={X0} y={262}>
+        {fmtDay(pts[0].date)}
+      </text>
+      {months.map(({ m, at }) => (
+        <text key={m} className="chart-label" x={at} y={262} textAnchor="middle">
+          {fmtMonth(m)}
+        </text>
+      ))}
+      <text className="chart-label" x={X1} y={262} textAnchor="end">
+        heute
+      </text>
     </svg>
   );
 }
