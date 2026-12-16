@@ -37,7 +37,7 @@ export default async function HabitsPage() {
                       <form action={habitStepAction}>
                         <input type="hidden" name="id" value={h.id} />
                         <input type="hidden" name="dir" value="-1" />
-                        <button className="icon-button" type="submit" aria-label={`${h.name} weniger`}>
+                        <button className="icon-button" type="submit" disabled={h.value <= 0} aria-label={`${h.name} weniger`}>
                           <Minus aria-hidden />
                         </button>
                       </form>

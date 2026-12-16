@@ -187,14 +187,14 @@ export async function findHabit(nameOrId: string | number) {
   return all.find((h) => h.name.toLowerCase() === n) ?? all.find((h) => h.name.toLowerCase().startsWith(n)) ?? null;
 }
 
-/** Setzt (mode "set") oder erhöht (mode "add") den Tageswert. */
+/** Setzt (mode "set") oder erhöht (mode "add") den Tageswert. Unter null geht es nicht. */
 export async function logHabit(actor: Actor, habitId: number, value: number, opts: { day?: string; mode?: "set" | "add" } = {}) {
   const day = opts.day ?? dayKey(new Date());
   const add = opts.mode === "add";
   const [row] = await db
     .insert(habitLogs)
-    .values({ habitId, day, value })
-    .onConflictDoUpdate({ target: [habitLogs.habitId, habitLogs.day], set: { value: add ? sql`${habitLogs.value} + ${value}` : value } })
+    .values({ habitId, day, value: Math.max(0, value) })
+    .onConflictDoUpdate({ target: [habitLogs.habitId, habitLogs.day], set: { value: add ? sql`greatest(0, ${habitLogs.value} + ${value})` : Math.max(0, value) } })
     .returning();
   await audit(actor, add ? "add" : "set", "habit_log", habitId, { day, value });
   return row;
