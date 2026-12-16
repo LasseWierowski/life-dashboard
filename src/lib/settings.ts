@@ -12,6 +12,21 @@ export const THEME_LABEL: Record<Theme, string> = { system: "Wie das System", li
 
 export const START_PAGES = ["/", "/aufgaben", "/essen", "/gewohnheiten", "/finanzen"] as const;
 
+export const SEXES = ["m", "w"] as const;
+export type Sex = (typeof SEXES)[number];
+export const SEX_LABEL: Record<Sex, string> = { m: "Männlich", w: "Weiblich" };
+
+/** PAL-Faktoren: Grundumsatz mal Faktor ergibt den Tagesbedarf. */
+export const ACTIVITIES = [
+  { key: "low", pal: 1.3, label: "Sitzend", hint: "Büro, kaum Bewegung" },
+  { key: "light", pal: 1.45, label: "Leicht aktiv", hint: "etwas Alltagsbewegung, 1–2 Trainings" },
+  { key: "mid", pal: 1.6, label: "Mittel", hint: "3–4 Trainings die Woche" },
+  { key: "high", pal: 1.75, label: "Hoch", hint: "5–6 Trainings oder körperliche Arbeit" },
+  { key: "very", pal: 1.9, label: "Sehr hoch", hint: "tägliches hartes Training" },
+] as const;
+export type Activity = (typeof ACTIVITIES)[number]["key"];
+export const palOf = (a: Activity) => ACTIVITIES.find((x) => x.key === a)?.pal ?? 1.6;
+
 export type AppSettings = {
   /** Anrede in Telegram-Nachrichten. */
   name: string;
@@ -23,9 +38,34 @@ export type AppSettings = {
   /** Wochenrückblick sonntags und Monatsrückblick am Monatsersten per Telegram. */
   weeklyReview: boolean;
   monthlyReview: boolean;
+  /** Körperdaten für den Rechner. */
+  sex: Sex;
+  birthYear: number | null;
+  heightCm: number | null;
+  activity: Activity;
+  /** Protein je kg Körpergewicht, die Grundlage der Makroverteilung. */
+  proteinPerKg: number;
+  /** Anteil der Kalorien aus Fett. */
+  fatShare: number;
+  /** Mahlzeiten am Tag, die der Essensplan verteilt. */
+  mealsPerDay: number;
 };
 
-const DEFAULTS: AppSettings = { name: "", theme: "system", greetByName: true, startPage: "/", weeklyReview: true, monthlyReview: true };
+const DEFAULTS: AppSettings = {
+  name: "",
+  theme: "system",
+  greetByName: true,
+  startPage: "/",
+  weeklyReview: true,
+  monthlyReview: true,
+  sex: "m",
+  birthYear: null,
+  heightCm: null,
+  activity: "mid",
+  proteinPerKg: 2,
+  fatShare: 0.25,
+  mealsPerDay: 4,
+};
 
 export async function getSettings(): Promise<AppSettings> {
   const [row] = await db.select().from(settings).where(eq(settings.key, KEY));
