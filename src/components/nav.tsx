@@ -16,8 +16,8 @@ const isActive = (pathname: string, href: string) => (href === "/" ? pathname ==
 function Mark() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden>
-      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75" />
-      <circle cx="12" cy="12" r="3.2" fill="var(--accent)" />
+      <path d="M14.5 5.5 L22 18 L7 18 Z" fill="currentColor" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" opacity="0.45" />
+      <path d="M8.5 11 L14 18 L3 18 Z" fill="var(--accent)" stroke="var(--accent)" strokeWidth="1.4" strokeLinejoin="round" />
     </svg>
   );
 }
