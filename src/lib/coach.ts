@@ -1,10 +1,10 @@
 // Kalorien-Coach: Soll-Kurve über den Tag, Hinweise nur bei Rückstand, Wiegen, Briefing, Wochenrückblick.
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { mealLogs, settings, weights } from "@/db/schema";
-import { habitsToday, nextWorkoutType, trainingStats, WORKOUT_LABEL } from "./fitness";
+import { habitLogs, habits, mealLogs, settings, tasks, weights, workoutSets, workouts } from "@/db/schema";
+import { habitsToday, nextWorkoutType, trainingStats, WORKOUT_LABEL, WORKOUT_TYPES, type WorkoutType } from "./fitness";
 import * as fin from "./finance";
-import { getTarget, nutritionDay, proteinStreak, type Suggestion, suggestions, weightHistory } from "./nutrition";
+import { getTarget, getWeightPlan, nutritionDay, proteinStreak, type Suggestion, suggestions, weightHistory } from "./nutrition";
 import type { Actor } from "./services";
 import { audit } from "./services";
 import type { Buttons } from "./telegram";
@@ -179,4 +179,90 @@ export async function weeklyReview(now = new Date()) {
   const stats7 = { avgK: Math.round(avgK), avgP: Math.round(avgP), kHit, pHit, workouts: stats.thisWeek };
   const buttons: Buttons = [[{ text: "Wochenplan erstellen", data: "w:plan" }], [{ text: "Einkaufsliste daraus", data: "w:shop" }]];
   return { text: lines.join("\n"), buttons, stats: stats7 };
+}
+
+/**
+ * Monatsrückblick: Essen, Gewicht, Training, Gewohnheiten, Geld und Aufgaben
+ * für einen Monat als "YYYY-MM". Gibt Zahlen für die Seite und einen Text für Telegram.
+ */
+export async function monthlyReview(month: string) {
+  const { from, to } = fin.monthRange(month);
+  const fromD = new Date(`${from}T00:00:00+01:00`);
+  const toD = new Date(`${to}T00:00:00+01:00`);
+  const d = sql<string>`to_char(${mealLogs.eatenAt} at time zone 'Europe/Berlin', 'YYYY-MM-DD')`;
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+  const [meals, target, weightRows, plan, workoutRows, habitRows, habitList, overview, taskRows] = await Promise.all([
+    db
+      .select({ day: d, kcal: sql<number>`sum(${mealLogs.kcal})`.mapWith(Number), protein: sql<number>`sum(${mealLogs.protein})`.mapWith(Number) })
+      .from(mealLogs)
+      .where(and(gte(mealLogs.eatenAt, fromD), lt(mealLogs.eatenAt, toD)))
+      .groupBy(d),
+    getTarget(),
+    db.select({ date: weights.date, kg: weights.kg }).from(weights).where(and(gte(weights.date, from), lt(weights.date, to))).orderBy(asc(weights.date)),
+    getWeightPlan(),
+    db
+      .select({ type: workouts.type, volume: sql<number>`coalesce(sum(${workoutSets.sets} * ${workoutSets.reps} * coalesce(${workoutSets.weightKg}, 0)), 0)`.mapWith(Number) })
+      .from(workouts)
+      .leftJoin(workoutSets, eq(workoutSets.workoutId, workouts.id))
+      .where(and(gte(workouts.day, from), lt(workouts.day, to)))
+      .groupBy(workouts.id, workouts.type),
+    db.select({ habitId: habitLogs.habitId, day: habitLogs.day, value: habitLogs.value }).from(habitLogs).where(and(gte(habitLogs.day, from), lt(habitLogs.day, to))),
+    db.select().from(habits),
+    fin.monthOverview(month),
+    db
+      .select({ n: sql<number>`count(*)`.mapWith(Number) })
+      .from(tasks)
+      .where(and(eq(tasks.status, "done"), gte(tasks.completedAt, fromD), lt(tasks.completedAt, toD))),
+  ]);
+
+  const logged = meals.length;
+  const sum = (f: (r: (typeof meals)[number]) => number) => meals.reduce((s, r) => s + f(r), 0);
+  const food = {
+    logged,
+    avgKcal: logged ? Math.round(sum((r) => r.kcal) / logged) : 0,
+    avgProtein: logged ? Math.round(sum((r) => r.protein) / logged) : 0,
+    kcalHit: meals.filter((r) => r.kcal >= target.kcal * 0.95).length,
+    proteinHit: meals.filter((r) => r.protein >= target.protein).length,
+    target,
+  };
+
+  const first = weightRows[0] ?? null;
+  const last = weightRows.at(-1) ?? null;
+  const weight = {
+    first,
+    last,
+    delta: first && last ? Math.round((last.kg - first.kg) * 10) / 10 : null,
+    goalKg: plan.goalKg,
+    planPerMonth: plan.rateKgPerMonth,
+    count: weightRows.length,
+  };
+
+  const training = {
+    total: workoutRows.length,
+    volume: Math.round(workoutRows.reduce((s, r) => s + r.volume, 0)),
+    byType: Object.fromEntries(WORKOUT_TYPES.map((t) => [t, workoutRows.filter((r) => r.type === t).length])) as Record<WorkoutType, number>,
+  };
+
+  const habitStats = habitList
+    .map((h) => ({ id: h.id, name: h.name, unit: h.unit, target: h.target, met: habitRows.filter((r) => r.habitId === h.id && r.value >= h.target).length, days }))
+    .sort((a, b) => b.met - a.met);
+
+  const money = {
+    inflow: overview.inflow,
+    outflow: overview.outflow,
+    saved: overview.savedActual,
+    over: overview.budgets.filter((b) => b.kind === "expense" && b.monthly > 0 && b.actual > b.monthly).map((b) => ({ name: b.name, actual: b.actual, monthly: b.monthly })),
+  };
+
+  const label = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${from}T12:00:00Z`));
+  const lines = [`Rückblick ${label}`, ""];
+  lines.push(`Essen: an ${logged} von ${days} Tagen geloggt, im Schnitt ${fmtN(food.avgKcal)} kcal und ${food.avgProtein} g Protein. Kalorienziel ${food.kcalHit}×, Proteinziel ${food.proteinHit}×.`);
+  if (weight.last) lines.push(`Gewicht: ${String(weight.last.kg).replace(".", ",")} kg${weight.delta != null ? ` (${weight.delta >= 0 ? "+" : ""}${String(weight.delta).replace(".", ",")} kg im Monat)` : ""}, Ziel ${String(weight.goalKg).replace(".", ",")} kg.`);
+  lines.push(`Training: ${training.total} Einheiten (Push ${training.byType.push}, Pull ${training.byType.pull}, Legs ${training.byType.legs})${training.volume ? `, ${fmtN(training.volume)} kg Volumen` : ""}.`);
+  if (habitStats.length) lines.push(`Gewohnheiten: ${habitStats.map((h) => `${h.name} ${h.met}/${days}`).join(", ")}.`);
+  lines.push(`Geld: ${fmtN(money.inflow)} € rein, ${fmtN(money.outflow)} € raus, ${fmtN(money.saved)} € gespart.${money.over.length ? ` Über Budget: ${money.over.map((b) => b.name).join(", ")}.` : ""}`);
+  lines.push(`Aufgaben: ${taskRows[0]?.n ?? 0} erledigt.`);
+
+  return { month, label, days, food, weight, training, habits: habitStats, money, tasksDone: taskRows[0]?.n ?? 0, text: lines.join("\n") };
 }

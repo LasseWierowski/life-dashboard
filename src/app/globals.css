@@ -43,8 +43,14 @@
   color-scheme: light dark;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Dunkel: einmal nach Systemvorgabe, einmal fest über data-theme aus den Einstellungen.
+   Beide Blöcke tragen dieselben Werte und müssen zusammen geändert werden. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #121214;
     --card: #19191b;
     --raised: #232325;
@@ -66,7 +72,34 @@
     --ink-raised: rgb(237 237 237 / 0.05);
     --ink-lift: inset 0 1px 0 rgb(255 255 255 / 0.06);
     --shadow: none;
+  
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121214;
+  --card: #19191b;
+  --raised: #232325;
+  --text: #ededed;
+  --text-2: #a1a1a6;
+  --muted: #85858b;
+  --line: rgb(237 237 237 / 0.1);
+  --line-strong: rgb(237 237 237 / 0.18);
+  --accent: #f1763f;
+  --accent-fill: #ea580c;
+  --accent-ink: #15100d;
+  --plan: #3cadc4;
+  --pos: #4cc38a;
+  --neg: #e5684d;
+  --ink: #232327;
+  --ink-text: #ededed;
+  --ink-2: #a1a1a6;
+  --ink-line: rgb(237 237 237 / 0.12);
+  --ink-raised: rgb(237 237 237 / 0.05);
+  --ink-lift: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --shadow: none;
+
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }

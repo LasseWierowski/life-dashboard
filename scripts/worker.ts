@@ -7,10 +7,12 @@ import { embedPending, expiringFiles, markExpiryReminded, markIndexError, ocrPen
 import { aiText } from "../src/lib/agent";
 import { flushAlerts, runAlerts } from "../src/lib/alerts";
 import { pollTelegram } from "../src/lib/bot";
-import { briefingExtras, coachCheck, COACH_KINDS, getCoach, weeklyReview, weighReminder } from "../src/lib/coach";
+import { briefingExtras, coachCheck, COACH_KINDS, getCoach, monthlyReview, weeklyReview, weighReminder } from "../src/lib/coach";
 import { fmtHabit, habitsDue, habitsToday } from "../src/lib/fitness";
+import { currentMonth, shiftMonth } from "../src/lib/finance";
 import { listWatch, refreshQuotes } from "../src/lib/money";
 import { overdueTasks, todayOverview } from "../src/lib/services";
+import { getSettings, salutationName } from "../src/lib/settings";
 import { type Buttons, lastNotified, notify, sentToday } from "../src/lib/telegram";
 import { bankSession, syncBank } from "../src/lib/bank";
 import { berlinDay, berlinParts, fmtDay, fmtShort, fmtTime, TZ } from "../src/lib/time";
@@ -53,7 +55,8 @@ async function sendDueReminders() {
 
 async function morningBriefing() {
   const { start, events: evs, dueToday, overdue } = await todayOverview();
-  const lines = [`Guten Morgen! ${fmtDay(start)}`];
+  const name = await salutationName();
+  const lines = [`Guten Morgen${name ? `, ${name}` : ""}! ${fmtDay(start)}`];
   lines.push("", evs.length ? "Termine:" : "Keine Termine heute.");
   for (const e of evs) lines.push(`• ${e.allDay ? "ganztägig" : fmtTime(e.startsAt)} ${e.title}`);
   const open = [...overdue, ...dueToday];
@@ -71,6 +74,7 @@ const NAG_EVERY_MIN = 30;
 async function habitNag() {
   if (isQuietHours()) return;
   const since = berlinDay().start;
+  const name = await salutationName();
   for (const h of await habitsDue()) {
     const kind = `habit:${h.id}`;
     const last = dry ? null : await lastNotified(kind, since);
@@ -78,14 +82,15 @@ async function habitNag() {
     const open = h.lateMin >= 60 ? `seit ${Math.floor(h.lateMin / 60)} h ${h.lateMin % 60} min offen` : `seit ${h.lateMin} min offen`;
     const state = h.unit ? `${fmtHabit(h, h.value)}, ${open}` : open;
     const step = String(h.step).replace(".", ",");
-    await send(kind, `${h.name} war um ${h.remindAt} Uhr dran – ${state}.`, [[{ text: h.unit ? `${h.name} +${step} ${h.unit}` : `${h.name} ✓`, data: `h:${h.id}` }]]);
+    await send(kind, `${name ? `Hey ${name}, ` : ""}${h.name} war um ${h.remindAt} Uhr dran – ${state}.`, [[{ text: h.unit ? `${h.name} +${step} ${h.unit}` : `${h.name} ✓`, data: `h:${h.id}` }]]);
   }
 }
 
 async function overdueCheck() {
   const list = await overdueTasks();
   if (!list.length) return;
-  const lines = [`${list.length} überfällige Aufgabe${list.length === 1 ? "" : "n"}:`];
+  const name = await salutationName();
+  const lines = [`${name ? `${name}, du hast ` : ""}${list.length} überfällige Aufgabe${list.length === 1 ? "" : "n"}:`];
   for (const t of list.slice(0, 15)) lines.push(`• ${t.title} (seit ${fmtShort(t.dueAt!)})`);
   if (list.length > 15) lines.push(`… und ${list.length - 15} weitere`);
   await send("overdue", lines.join("\n"));
@@ -106,9 +111,18 @@ async function weighMorning() {
 }
 
 async function weekly() {
+  if (!(await getSettings()).weeklyReview) return;
   const r = await weeklyReview();
   const tip = await aiText(`Hier ist mein Wochenrückblick. Gib mir genau einen konkreten, kurzen Tipp (max. 2 Sätze) für nächste Woche:\n\n${r.text}`);
   await send("weekly", tip ? `${r.text}\n\nTipp: ${tip}` : r.text, r.buttons);
+}
+
+// Am Monatsersten der Rückblick auf den Monat davor.
+async function monthly() {
+  if (!(await getSettings()).monthlyReview) return;
+  const r = await monthlyReview(shiftMonth(currentMonth(), -1));
+  const name = await salutationName();
+  await send("monthly", name ? `Hey ${name}.\n\n${r.text}` : r.text);
 }
 
 async function alertsTick() {
@@ -165,6 +179,7 @@ const jobs: [string, string, () => Promise<void>][] = [
   ["coach-2115", "15 21 * * *", () => coachSend(true)],
   ["weigh-reminder", "45 7 * * *", weighMorning],
   ["weekly-review", "0 18 * * 0", weekly],
+  ["monthly-review", "0 9 1 * *", monthly],
   ["alerts-tick", "5 * * * *", alertsTick],
   ["stocks-tick", "50 * * * 1-5", stocksTick],
   ["knowledge-index", "* * * * *", knowledgeIndex],

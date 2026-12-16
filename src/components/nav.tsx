@@ -1,6 +1,6 @@
 "use client";
 
-import { Ellipsis, LogOut, Search } from "lucide-react";
+import { Ellipsis, LogOut, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useState } from "react";
@@ -69,6 +69,10 @@ export function Nav() {
                 <span>{label}</span>
               </Link>
             ))}
+            <Link href="/einstellungen" className="nav-sheet-link" role="menuitem" onClick={() => setMoreOpen(false)} aria-current={isActive(pathname, "/einstellungen") ? "page" : undefined}>
+              <Settings aria-hidden />
+              <span>Einstellungen</span>
+            </Link>
             <form action={logout}>
               <button className="nav-sheet-link" type="submit" role="menuitem">
                 <LogOut aria-hidden />
@@ -79,6 +83,10 @@ export function Nav() {
         </>
       )}
       <div className="nav-bottom">
+        <Link href="/einstellungen" className="nav-link" aria-current={isActive(pathname, "/einstellungen") ? "page" : undefined}>
+          <Settings aria-hidden />
+          <span>Einstellungen</span>
+        </Link>
         <form action={logout}>
           <button className="nav-link" type="submit" style={{ width: "100%" }}>
             <LogOut aria-hidden />

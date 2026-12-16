@@ -1,20 +1,54 @@
 import { Minus, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { deleteHabitAction, habitSetAction, habitStepAction, saveHabitAction } from "@/app/(app)/gewohnheiten/actions";
 import { EmptyState } from "@/components/illustrations";
 import { CardHead, PageHead } from "@/components/page-head";
 import * as fit from "@/lib/fitness";
+import { berlinDay, dayKey, fmtDay } from "@/lib/time";
 
-export default async function HabitsPage() {
-  const [habits, allHabits] = await Promise.all([fit.habitsToday(), fit.listHabits(true)]);
+const shift = (d: string, days: number) => dayKey(berlinDay(new Date(`${d}T12:00:00Z`), days).start);
+
+export default async function HabitsPage({ searchParams }: { searchParams: Promise<{ tag?: string }> }) {
+  const today = dayKey(new Date());
+  const asked = (await searchParams).tag;
+  // Nur ein gültiger Tag in der Vergangenheit, sonst heute.
+  const day = asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : today;
+  const date = new Date(`${day}T12:00:00Z`);
+
+  const [habits, allHabits] = await Promise.all([fit.habitsToday(date), fit.listHabits(true)]);
   const done = habits.filter((h) => h.done).length;
   const paused = allHabits.filter((h) => !h.active).length;
+  const isToday = day === today;
 
   return (
     <>
-      <PageHead area="habits" title="Gewohnheiten" sub={habits.length ? `${done} von ${habits.length} heute erledigt${paused ? `, ${paused} pausiert` : ""}` : "Noch keine angelegt"} />
+      <PageHead
+        area="habits"
+        title="Gewohnheiten"
+        sub={habits.length ? `${done} von ${habits.length} ${isToday ? "heute" : "an dem Tag"} erledigt${paused ? `, ${paused} pausiert` : ""}` : "Noch keine angelegt"}
+      />
 
       <div className="grid cols-main-side">
         <div className="stack-lg">
+          <div className="day-nav">
+            <Link href={`/gewohnheiten?tag=${shift(day, -1)}`} aria-label="Vorheriger Tag">
+              ‹
+            </Link>
+            <span>{isToday ? "Heute" : fmtDay(date)}</span>
+            {isToday ? (
+              <span className="day-nav-placeholder" />
+            ) : (
+              <Link href={shift(day, 1) === today ? "/gewohnheiten" : `/gewohnheiten?tag=${shift(day, 1)}`} aria-label="Nächster Tag">
+                ›
+              </Link>
+            )}
+            {!isToday && (
+              <Link className="small" href="/gewohnheiten">
+                Zu heute
+              </Link>
+            )}
+          </div>
+
           <section>
             {habits.length ? (
               habits.map((h) => (
@@ -36,6 +70,7 @@ export default async function HabitsPage() {
                     {h.unit && (
                       <form action={habitStepAction}>
                         <input type="hidden" name="id" value={h.id} />
+                        <input type="hidden" name="day" value={day} />
                         <input type="hidden" name="dir" value="-1" />
                         <button className="icon-button" type="submit" disabled={h.value <= 0} aria-label={`${h.name} weniger`}>
                           <Minus aria-hidden />
@@ -44,6 +79,7 @@ export default async function HabitsPage() {
                     )}
                     <form action={habitStepAction}>
                       <input type="hidden" name="id" value={h.id} />
+                      <input type="hidden" name="day" value={day} />
                       <input type="hidden" name="dir" value={!h.unit && h.done ? "-1" : "1"} />
                       <button className="icon-button" type="submit" aria-label={`${h.name} mehr`}>
                         <Plus aria-hidden />
@@ -70,6 +106,7 @@ export default async function HabitsPage() {
                   .map((h) => (
                     <form key={h.id} action={habitSetAction} className="inline-form" style={{ marginTop: 8 }}>
                       <input type="hidden" name="id" value={h.id} />
+                      <input type="hidden" name="day" value={day} />
                       <input className="input" name="value" inputMode="decimal" placeholder={`${h.name} (${h.unit})`} />
                       <button className="button-outline" type="submit">
                         Setzen
