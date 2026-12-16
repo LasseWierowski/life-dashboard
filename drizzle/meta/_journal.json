@@ -50,6 +50,13 @@
       "when": 1797290170121,
       "tag": "0006_coach_alerts_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797459470813,
+      "tag": "0007_habit_reminders",
+      "breakpoints": true
     }
   ]
 }

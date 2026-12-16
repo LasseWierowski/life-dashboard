@@ -550,6 +550,7 @@ export const habits = pgTable("habits", {
   unit: text(), // z. B. Gläser, h, Schritte; leer = ja/nein
   target: doublePrecision().notNull().default(1),
   step: doublePrecision().notNull().default(1), // Schritt für den +-Button
+  remindAt: text("remind_at"), // „HH:MM“ Berliner Zeit; ab dann erinnert der Worker, bis abgehakt ist
   active: boolean().notNull().default(true),
   position: integer().notNull().default(0),
 });

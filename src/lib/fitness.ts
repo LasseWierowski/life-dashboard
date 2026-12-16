@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { habitLogs, habits, workoutSets, workouts } from "@/db/schema";
 import { type Actor, audit, one } from "./services";
-import { berlinDay, dayKey } from "./time";
+import { berlinDay, berlinParts, dayKey } from "./time";
 
 export const WORKOUT_TYPES = ["push", "pull", "legs", "other"] as const;
 export type WorkoutType = (typeof WORKOUT_TYPES)[number];
@@ -160,8 +160,16 @@ export async function listHabits(includeInactive = false) {
   return includeInactive ? q : q.where(eq(habits.active, true));
 }
 
-export async function upsertHabit(actor: Actor, input: { id?: number | null; name: string; unit?: string | null; target?: number; step?: number; active?: boolean }) {
-  const values = { name: input.name.trim(), unit: input.unit?.trim() || null, target: input.target ?? 1, step: input.step ?? 1, active: input.active ?? true };
+/** „9:5“, „09:05“ oder „0905“ zu „09:05“; alles andere zu null. */
+export function parseTimeOfDay(s: string | null | undefined) {
+  const m = s?.trim().match(/^(\d{1,2}):?(\d{2})$/);
+  if (!m) return null;
+  const [h, min] = [+m[1], +m[2]];
+  return h < 24 && min < 60 ? `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}` : null;
+}
+
+export async function upsertHabit(actor: Actor, input: { id?: number | null; name: string; unit?: string | null; target?: number; step?: number; remindAt?: string | null; active?: boolean }) {
+  const values = { name: input.name.trim(), unit: input.unit?.trim() || null, target: input.target ?? 1, step: input.step ?? 1, remindAt: parseTimeOfDay(input.remindAt), active: input.active ?? true };
   const [row] = input.id ? await db.update(habits).set(values).where(eq(habits.id, input.id)).returning() : await db.insert(habits).values(values).returning();
   await audit(actor, input.id ? "update" : "create", "habit", row.id, values);
   return row;
@@ -213,6 +221,19 @@ export async function habitsToday(now = new Date()) {
     });
     return { ...h, value, done: value >= h.target, streak, week };
   });
+}
+
+/**
+ * Gewohnheiten, deren Erinnerungszeit heute erreicht ist und die noch offen sind.
+ * `lateMin` sagt, wie lange sie schon ansteht.
+ */
+export async function habitsDue(now = new Date()) {
+  const p = berlinParts(now);
+  const minutesNow = p.hour * 60 + p.minute;
+  return (await habitsToday(now))
+    .filter((h) => h.remindAt && !h.done)
+    .map((h) => ({ ...h, lateMin: minutesNow - (+h.remindAt!.slice(0, 2) * 60 + +h.remindAt!.slice(3, 5)) }))
+    .filter((h) => h.lateMin >= 0);
 }
 
 export const fmtHabit = (h: { unit: string | null; target: number }, v: number) =>

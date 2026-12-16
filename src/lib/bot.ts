@@ -74,7 +74,7 @@ async function todayText() {
 async function habitsMessage() {
   const hs = await fit.habitsToday();
   if (!hs.length) return { text: "Keine Gewohnheiten angelegt.", buttons: [] as Buttons };
-  const text = ["Gewohnheiten heute", ...hs.map((h) => `${h.done ? "✓" : "○"} ${h.name}: ${fit.fmtHabit(h, h.value)}${h.streak > 1 ? ` · ${h.streak} Tage in Folge` : ""}`)].join("\n");
+  const text = ["Gewohnheiten heute", ...hs.map((h) => `${h.done ? "✓" : "○"} ${h.name}: ${fit.fmtHabit(h, h.value)}${h.remindAt ? ` · ab ${h.remindAt} Uhr` : ""}${h.streak > 1 ? ` · ${h.streak} Tage in Folge` : ""}`)].join("\n");
   const buttons: Buttons = hs.map((h) => [{ text: h.unit ? `${h.name} +${kg(h.step)} ${h.unit}` : `${h.name} ✓`, data: `h:${h.id}` }]);
   return { text, buttons };
 }

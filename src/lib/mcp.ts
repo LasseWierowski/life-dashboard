@@ -859,8 +859,11 @@ export function createMcpServer() {
 
   server.registerTool(
     "habit_set",
-    { description: "Gewohnheit anlegen oder ändern (ohne id = neu).", inputSchema: { id: z.number().int().optional(), name: z.string(), unit: z.string().nullish(), target: z.number().optional(), step: z.number().optional(), active: z.boolean().optional() } },
-    async (a) => ok(await fit.upsertHabit(actor, a)),
+    {
+      description: "Gewohnheit anlegen oder ändern (ohne id = neu). remind_at als „HH:MM“: ab dieser Uhrzeit erinnert der Bot alle 30 Minuten per Telegram, bis sie abgehakt ist.",
+      inputSchema: { id: z.number().int().optional(), name: z.string(), unit: z.string().nullish(), target: z.number().optional(), step: z.number().optional(), remind_at: z.string().nullish(), active: z.boolean().optional() },
+    },
+    async (a) => ok(await fit.upsertHabit(actor, { ...a, remindAt: a.remind_at })),
   );
 
   const setSchema = z.object({ exercise: z.string(), sets: z.number().int().min(1).max(20).optional(), reps: z.number().int().min(1).max(100), weight_kg: z.number().nullish() });

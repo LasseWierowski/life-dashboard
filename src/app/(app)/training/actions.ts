@@ -61,7 +61,7 @@ export async function saveHabitAction(f: FormData) {
   await requireUser();
   const name = str(f, "name");
   if (!name) return;
-  await fit.upsertHabit("ui", { id: int(f, "id"), name, unit: optStr(f, "unit"), target: num(f, "target") ?? 1, step: num(f, "step") ?? 1, active: str(f, "active") !== "0" });
+  await fit.upsertHabit("ui", { id: int(f, "id"), name, unit: optStr(f, "unit"), target: num(f, "target") ?? 1, step: num(f, "step") ?? 1, remindAt: optStr(f, "remindAt"), active: str(f, "active") !== "0" });
   refresh();
 }
 

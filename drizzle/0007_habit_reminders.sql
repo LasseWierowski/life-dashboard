@@ -1,0 +1,1 @@
+ALTER TABLE "habits" ADD COLUMN "remind_at" text;

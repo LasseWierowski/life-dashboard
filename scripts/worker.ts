@@ -8,10 +8,10 @@ import { aiText } from "../src/lib/agent";
 import { flushAlerts, runAlerts } from "../src/lib/alerts";
 import { pollTelegram } from "../src/lib/bot";
 import { briefingExtras, coachCheck, COACH_KINDS, getCoach, weeklyReview, weighReminder } from "../src/lib/coach";
-import { habitsToday } from "../src/lib/fitness";
+import { fmtHabit, habitsDue, habitsToday } from "../src/lib/fitness";
 import { listWatch, refreshQuotes } from "../src/lib/money";
 import { overdueTasks, todayOverview } from "../src/lib/services";
-import { type Buttons, notify, sentToday } from "../src/lib/telegram";
+import { type Buttons, lastNotified, notify, sentToday } from "../src/lib/telegram";
 import { bankSession, syncBank } from "../src/lib/bank";
 import { berlinDay, berlinParts, fmtDay, fmtShort, fmtTime, TZ } from "../src/lib/time";
 
@@ -63,6 +63,23 @@ async function morningBriefing() {
   const habits = await habitsToday();
   const buttons = habits.filter((h) => !h.done).slice(0, 4).map((h) => [{ text: h.unit ? `${h.name} +${String(h.step).replace(".", ",")} ${h.unit}` : `${h.name} ✓`, data: `h:${h.id}` }]);
   await send("briefing", lines.join("\n"), buttons);
+}
+
+// Gewohnheiten mit Erinnerungszeit: ab dieser Uhrzeit alle 30 Minuten nachfassen, bis sie abgehakt sind.
+const NAG_EVERY_MIN = 30;
+
+async function habitNag() {
+  if (isQuietHours()) return;
+  const since = berlinDay().start;
+  for (const h of await habitsDue()) {
+    const kind = `habit:${h.id}`;
+    const last = dry ? null : await lastNotified(kind, since);
+    if (last && Date.now() - last.getTime() < NAG_EVERY_MIN * 60_000) continue;
+    const open = h.lateMin >= 60 ? `seit ${Math.floor(h.lateMin / 60)} h ${h.lateMin % 60} min offen` : `seit ${h.lateMin} min offen`;
+    const state = h.unit ? `${fmtHabit(h, h.value)}, ${open}` : open;
+    const step = String(h.step).replace(".", ",");
+    await send(kind, `${h.name} war um ${h.remindAt} Uhr dran – ${state}.`, [[{ text: h.unit ? `${h.name} +${step} ${h.unit}` : `${h.name} ✓`, data: `h:${h.id}` }]]);
+  }
 }
 
 async function overdueCheck() {
@@ -139,6 +156,7 @@ async function bankDaily() {
 const jobs: [string, string, () => Promise<void>][] = [
   ["bank-daily", "45 7 * * *", bankDaily],
   ["reminders-tick", "* * * * *", sendDueReminders],
+  ["habit-nag", "* * * * *", habitNag],
   ["morning-briefing", "30 7 * * *", morningBriefing],
   ["overdue-check", "0 18 * * *", overdueCheck],
   ["coach-11", "0 11 * * *", () => coachSend(false)],

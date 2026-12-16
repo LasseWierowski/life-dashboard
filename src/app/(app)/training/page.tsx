@@ -154,6 +154,7 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
                     <b>{h.name}</b>{" "}
                     <span className="muted small">
                       {fit.fmtHabit(h, h.value)}
+                      {h.remindAt ? ` · ab ${h.remindAt} Uhr` : ""}
                       {h.streak > 1 ? ` · ${h.streak} Tage in Folge` : ""}
                     </span>
                   </span>
@@ -223,6 +224,10 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
                   <input className="input" name="target" defaultValue={h.target} inputMode="decimal" aria-label="Ziel" />
                   <input className="input" name="step" defaultValue={h.step} inputMode="decimal" aria-label="Schritt" />
                 </div>
+                <div className="field">
+                  <label htmlFor={`remindAt-${h.id}`}>Erinnerung ab</label>
+                  <input className="input" type="time" id={`remindAt-${h.id}`} name="remindAt" defaultValue={h.remindAt ?? ""} />
+                </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <select className="input" name="active" defaultValue={h.active ? "1" : "0"} aria-label="Aktiv">
                     <option value="1">aktiv</option>
@@ -245,6 +250,11 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
               <div className="field-row">
                 <input className="input" name="target" placeholder="Ziel, z. B. 3" inputMode="decimal" />
                 <input className="input" name="step" placeholder="Schritt, z. B. 0,5" inputMode="decimal" />
+              </div>
+              <div className="field">
+                <label htmlFor="remindAt-new">Erinnerung ab (optional)</label>
+                <input className="input" type="time" id="remindAt-new" name="remindAt" />
+                <small className="muted">Ab dieser Uhrzeit kommt alle 30 Minuten eine Telegram-Nachricht, bis du abhakst.</small>
               </div>
               <button className="button button-area button-small" type="submit">
                 Anlegen

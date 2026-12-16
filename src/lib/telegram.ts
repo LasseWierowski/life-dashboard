@@ -1,4 +1,4 @@
-import { and, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, settings } from "@/db/schema";
 
@@ -53,6 +53,21 @@ export async function sendChat(text: string, buttons?: Buttons) {
 export async function sentToday(kinds: string[], since: Date) {
   const rows = await db.select({ kind: notifications.kind, sentAt: notifications.sentAt }).from(notifications).where(and(eq(notifications.status, "sent"), gte(notifications.sentAt, since)));
   return rows.filter((r) => kinds.includes(r.kind)).length;
+}
+
+/**
+ * Wann zuletzt eine Nachricht dieser Art versucht wurde, für Wiederholungen in festem Abstand.
+ * Zählt auch übersprungene und fehlgeschlagene Versuche, sonst liefe eine Wiederholung
+ * ohne eingerichtetes Telegram in jedem Takt erneut.
+ */
+export async function lastNotified(kind: string, since: Date) {
+  const [row] = await db
+    .select({ at: notifications.scheduledAt })
+    .from(notifications)
+    .where(and(eq(notifications.kind, kind), gte(notifications.scheduledAt, since)))
+    .orderBy(desc(notifications.scheduledAt))
+    .limit(1);
+  return row?.at ?? null;
 }
 
 /** Schickt eine Nachricht an die verknüpfte Chat-ID und protokolliert sie in notifications. */
