@@ -122,6 +122,21 @@ export async function updateEvent(actor: Actor, id: number, patch: EventInput & 
   return event;
 }
 
+/** Verschiebt einen Termin und zieht noch nicht verschickte Erinnerungen mit. */
+export async function moveEvent(actor: Actor, id: number, startsAt: Date, endsAt: Date) {
+  const before = one(await db.select().from(events).where(eq(events.id, id)), "Termin");
+  const event = one(await db.update(events).set({ startsAt, endsAt, updatedAt: new Date() }).where(eq(events.id, id)).returning(), "Termin");
+  const deltaMs = +startsAt - +before.startsAt;
+  if (deltaMs !== 0) {
+    await db
+      .update(reminders)
+      .set({ remindAt: sql`${reminders.remindAt} + make_interval(secs => ${deltaMs / 1000})` })
+      .where(and(eq(reminders.targetType, "event"), eq(reminders.targetId, id), isNull(reminders.sentAt)));
+  }
+  await audit(actor, "move", "event", id, { startsAt, endsAt });
+  return event;
+}
+
 export async function deleteEvent(actor: Actor, id: number) {
   one(await db.delete(events).where(eq(events.id, id)).returning(), "Termin");
   await db.delete(reminders).where(and(eq(reminders.targetType, "event"), eq(reminders.targetId, id), isNull(reminders.sentAt)));

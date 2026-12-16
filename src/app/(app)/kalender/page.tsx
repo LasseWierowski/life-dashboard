@@ -2,10 +2,11 @@ import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { createEventAction } from "@/app/(app)/actions";
 import { EventFields, EventRow } from "@/components/events";
+import { WeekGrid } from "@/components/week-grid";
 import { EmptyState } from "@/components/illustrations";
 import { CardHead, PageHead } from "@/components/page-head";
 import { listEvents } from "@/lib/services";
-import { berlinDay, berlinParts, dayKey, fmtDay, fmtTime, fromBerlin, parseDateInput } from "@/lib/time";
+import { berlinDay, berlinParts, dayKey, fmtDay, fromBerlin, parseDateInput } from "@/lib/time";
 
 const REMIND = [
   ["", "Keine Erinnerung"],
@@ -27,25 +28,6 @@ function weekStart(d: Date) {
   return fromBerlin(p.year, p.month, p.day - ((p.weekday + 6) % 7));
 }
 
-const hourOf = (d: Date) => {
-  const p = berlinParts(d);
-  return p.hour + p.minute / 60;
-};
-
-/** Termine eines Tages in Spalten aufteilen, damit Überschneidungen nebeneinander stehen. */
-function layoutDay(evs: Ev[]) {
-  const lanes: number[] = [];
-  const placed = evs.map((e) => {
-    const start = Math.max(FIRST_HOUR, hourOf(e.startsAt));
-    const end = Math.min(LAST_HOUR, Math.max(start + 0.5, e.endsAt ? hourOf(e.endsAt) || LAST_HOUR : start + 1));
-    let lane = lanes.findIndex((l) => l <= start);
-    if (lane < 0) lane = lanes.push(0) - 1;
-    lanes[lane] = end;
-    return { e, start, end, lane };
-  });
-  return placed.map((p) => ({ ...p, lanes: lanes.length }));
-}
-
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ woche?: string }> }) {
   const w = (await searchParams).woche;
   const start = weekStart(w && /^\d{4}-\d{2}-\d{2}$/.test(w) ? parseDateInput(w) : new Date());
@@ -56,9 +38,35 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   for (const e of upcoming) upcomingByDay.set(dayKey(e.startsAt), [...(upcomingByDay.get(dayKey(e.startsAt)) ?? []), e]);
   const prev = dayKey(berlinDay(start, -7).start);
   const next = dayKey(berlinDay(start, 7).start);
-  const nowH = hourOf(new Date());
+  const wdFmt = new Intl.DateTimeFormat("de-DE", { weekday: "short", timeZone: "Europe/Berlin" });
+  const nowParts = berlinParts(new Date());
+  const nowMin = nowParts.hour * 60 + nowParts.minute;
+  const minOf = (d: Date) => {
+    const p = berlinParts(d);
+    return p.hour * 60 + p.minute;
+  };
+  const gridDays = days.map((d) => ({
+    key: dayKey(d.start),
+    weekday: wdFmt.format(d.start),
+    dayNum: berlinParts(d.start).day,
+    today: dayKey(d.start) === today,
+    allDay: weekEvents.filter((e) => e.allDay && e.startsAt < d.end && (e.endsAt ?? e.startsAt) >= d.start).map((e) => ({ id: e.id, title: e.title })),
+  }));
+  const gridEvents = weekEvents
+    .filter((e) => !e.allDay)
+    .map((e) => {
+      const startMin = Math.max(FIRST_HOUR * 60, minOf(e.startsAt));
+      const endRaw = e.endsAt ? minOf(e.endsAt) : startMin + 60;
+      return {
+        id: e.id,
+        title: e.title,
+        day: dayKey(e.startsAt),
+        startMin,
+        endMin: Math.min(LAST_HOUR * 60, Math.max(startMin + 30, endRaw)),
+        train: TRAINING.test(e.title),
+      };
+    });
   const range = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long", timeZone: "Europe/Berlin" });
-  const wd = new Intl.DateTimeFormat("de-DE", { weekday: "short", timeZone: "Europe/Berlin" });
 
   return (
     <>
@@ -99,63 +107,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </form>
       </details>
 
-      <div className="week mobile-hidden section" style={{ ["--hour" as string]: `${HOUR_PX}px` }}>
-        <div className="week-corner" />
-        {days.map((d) => (
-          <div key={dayKey(d.start)} className={`week-head${dayKey(d.start) === today ? " today" : ""}`}>
-            {wd.format(d.start)}
-            <strong>{berlinParts(d.start).day}</strong>
-          </div>
-        ))}
-        <div className="week-corner">ganzt.</div>
-        {days.map((d) => (
-          <div key={dayKey(d.start)} className="week-allday">
-            {weekEvents
-              .filter((e) => e.allDay && e.startsAt < d.end && (e.endsAt ?? e.startsAt) >= d.start)
-              .map((e) => (
-                <Link key={e.id} href={`/kalender/${e.id}`} className="week-chip">
-                  {e.title}
-                </Link>
-              ))}
-          </div>
-        ))}
-        <div className="week-times" style={{ height: (LAST_HOUR - FIRST_HOUR) * HOUR_PX }}>
-          {Array.from({ length: LAST_HOUR - FIRST_HOUR }, (_, i) => (
-            <span key={i} className="week-time" style={{ top: i * HOUR_PX }}>
-              {i === 0 ? "" : `${FIRST_HOUR + i}:00`}
-            </span>
-          ))}
-        </div>
-        {days.map((d) => {
-          const key = dayKey(d.start);
-          const evs = weekEvents.filter((e) => !e.allDay && dayKey(e.startsAt) === key);
-          return (
-            <div key={key} className={`week-col${key === today ? " today" : ""}`} style={{ height: (LAST_HOUR - FIRST_HOUR) * HOUR_PX }}>
-              {layoutDay(evs).map(({ e, start: s, end, lane, lanes }) => (
-                <Link
-                  key={e.id}
-                  href={`/kalender/${e.id}`}
-                  className={`week-ev${TRAINING.test(e.title) ? " week-ev-train" : ""}`}
-                  style={{
-                    top: (s - FIRST_HOUR) * HOUR_PX + 1,
-                    height: Math.max(22, (end - s) * HOUR_PX - 2),
-                    left: `calc(${(lane / lanes) * 100}% + 3px)`,
-                    width: `calc(${100 / lanes}% - 6px)`,
-                    right: "auto",
-                  }}
-                >
-                  <span className="week-ev-time">
-                    {fmtTime(e.startsAt)}
-                    {e.endsAt ? `–${fmtTime(e.endsAt)}` : ""}
-                  </span>
-                  {e.title}
-                </Link>
-              ))}
-              {key === today && nowH >= FIRST_HOUR && <div className="week-now" style={{ top: (nowH - FIRST_HOUR) * HOUR_PX }} />}
-            </div>
-          );
-        })}
-      </div>
+      <WeekGrid days={gridDays} events={gridEvents} firstHour={FIRST_HOUR} lastHour={LAST_HOUR} hourPx={HOUR_PX} nowMin={nowMin} todayKey={today} />
 
       <div className="desktop-hidden">
         {upcomingByDay.size === 0 && (

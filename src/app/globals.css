@@ -893,6 +893,13 @@ details summary { cursor: pointer; font-size: 14px; }
   color: var(--text);
 }
 .week-ev:hover { border-left-color: var(--accent); }
+/* Ziehen: der Block folgt dem Zeiger, die Kante unten ändert die Länge. */
+.week-ev { touch-action: none; cursor: grab; }
+.week-ev.dragging { cursor: grabbing; z-index: 5; pointer-events: none; box-shadow: 0 6px 16px rgb(0 0 0 / 0.18); border-left-color: var(--accent); }
+.week-ev:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.week-ev-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; touch-action: none; }
+.week-ev-grip::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 22px; height: 2px; margin-left: -11px; border-radius: 1px; background: var(--line-strong); opacity: 0; transition: opacity 120ms var(--ease); }
+.week-ev:hover .week-ev-grip::after, .week-ev.dragging .week-ev-grip::after { opacity: 1; }
 .week-ev-train { border-left-color: var(--accent); }
 .week-ev-time { color: var(--muted); font-family: var(--mono); font-size: 11px; display: block; }
 .week-chip { font-size: 12px; padding: 2px 6px; border-radius: var(--r-sm); background: var(--raised); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
