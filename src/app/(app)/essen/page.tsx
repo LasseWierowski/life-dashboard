@@ -9,7 +9,6 @@ import {
   logOffFoodAction,
   logQuickAction,
   logWeightAction,
-  setTargetsAction,
 } from "@/app/(app)/essen/actions";
 import { EmptyState } from "@/components/illustrations";
 import { fmt, KcalRing, MacroBars, WeightChart } from "@/components/nutrition";
@@ -368,57 +367,15 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
         </div>
       </section>
 
-      <details id="ziele">
-        <summary className="list-reset card">
-          <CardHead area="food" Icon={Target} title="Ziele" />
-        </summary>
-        <form action={setTargetsAction} className="card stack">
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="t-kcal">kcal pro Tag</label>
-              <input className="input" id="t-kcal" name="kcal" inputMode="decimal" defaultValue={data.target.kcal} />
-            </div>
-            <div className="field">
-              <label htmlFor="t-protein">Protein g</label>
-              <input className="input" id="t-protein" name="protein" inputMode="decimal" defaultValue={data.target.protein} />
-            </div>
-          </div>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="t-carbs">Kohlenhydrate g</label>
-              <input className="input" id="t-carbs" name="carbs" inputMode="decimal" defaultValue={data.target.carbs} />
-            </div>
-            <div className="field">
-              <label htmlFor="t-fat">Fett g</label>
-              <input className="input" id="t-fat" name="fat" inputMode="decimal" defaultValue={data.target.fat} />
-            </div>
-          </div>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="t-start">Startgewicht kg</label>
-              <input className="input" id="t-start" name="startKg" inputMode="decimal" defaultValue={plan.startKg} />
-            </div>
-            <div className="field">
-              <label htmlFor="t-start-date">Start am</label>
-              <input className="input" id="t-start-date" type="date" name="startDate" defaultValue={plan.startDate} />
-            </div>
-          </div>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="t-goal">Zielgewicht kg</label>
-              <input className="input" id="t-goal" name="goalKg" inputMode="decimal" defaultValue={plan.goalKg} />
-            </div>
-            <div className="field">
-              <label htmlFor="t-rate">Plan kg/Monat</label>
-              <input className="input" id="t-rate" name="rate" inputMode="decimal" defaultValue={plan.rateKgPerMonth} />
-            </div>
-          </div>
-          <p className="muted small">Makroziele gelten ab heute; frühere Tage behalten ihr Ziel.</p>
-          <button className="button" type="submit">
-            Speichern
-          </button>
-        </form>
-      </details>
+      <section id="ziele" className="card stack">
+        <CardHead area="food" Icon={Target} title="Ziele" />
+        <p className="small muted">
+          Kalorien, Makros und der Gewichtsplan stehen in den Einstellungen – dort gibt es auch einen Rechner, der sie aus deinen Körperdaten vorschlägt.
+        </p>
+        <Link className="button button-outline" href="/einstellungen">
+          Ziele in den Einstellungen
+        </Link>
+      </section>
       </aside>
       </div>
     </>

@@ -84,25 +84,6 @@ export async function createFoodAction(f: FormData) {
   refresh();
 }
 
-export async function setTargetsAction(f: FormData) {
-  await requireUser();
-  const cur = await nut.getTarget();
-  await nut.setTarget("ui", {
-    kcal: num(f, "kcal") ?? cur.kcal,
-    protein: num(f, "protein") ?? cur.protein,
-    fat: num(f, "fat") ?? cur.fat,
-    carbs: num(f, "carbs") ?? cur.carbs,
-  });
-  const plan = await nut.getWeightPlan();
-  await nut.setWeightPlan("ui", {
-    startKg: num(f, "startKg") ?? plan.startKg,
-    startDate: str(f, "startDate") || plan.startDate,
-    goalKg: num(f, "goalKg") ?? plan.goalKg,
-    rateKgPerMonth: num(f, "rate") ?? plan.rateKgPerMonth,
-  });
-  refresh();
-}
-
 export async function logWeightAction(f: FormData) {
   await requireUser();
   const kg = num(f, "kg");

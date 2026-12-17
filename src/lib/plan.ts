@@ -1,4 +1,7 @@
 // Rechner: aus Körperdaten Tagesziele, daraus ein Essensplan aus den eigenen Lebensmitteln.
+import { isNotNull, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { mealLogs } from "@/db/schema";
 import { listFoods, listRecipes, type Macros, SLOT_LABEL, type Slot } from "./nutrition";
 import { type Activity, palOf, type Sex } from "./settings";
 
@@ -102,7 +105,8 @@ const kcalShare = (f: Food) => (+f.protein * 4) / Math.max(1, +f.kcal);
 function roles(foods: Food[]) {
   const protein = foods.filter((f) => +f.protein >= 10 && kcalShare(f) >= 0.3).sort((a, b) => +b.protein - +a.protein);
   const carb = foods.filter((f) => +f.carbs >= 35 && +f.fat < 20).sort((a, b) => +b.carbs - +a.carbs);
-  const fat = foods.filter((f) => +f.fat >= 25).sort((a, b) => +b.fat - +a.fat);
+  // Reines Öl ist Zutat, kein Snack: es muss auch Eiweiß oder Kohlenhydrate tragen.
+  const fat = foods.filter((f) => +f.fat >= 25 && (+f.protein * 4 + +f.carbs * 4) / Math.max(1, +f.kcal) >= 0.12).sort((a, b) => +b.fat - +a.fat);
   const produce = foods.filter((f) => +f.kcal <= 120 && +f.protein < 10).sort((a, b) => +a.kcal - +b.kcal);
   return { protein, carb, fat, produce };
 }
@@ -147,12 +151,37 @@ function solve(p: Food, c: Food, side: { food: Food; grams: number } | null, kca
   return { pG: round5(Math.min(400, Math.max(20, a * 100))), cG: round5(Math.min(400, Math.max(0, b * 100))) };
 }
 
+/**
+ * Zu welcher Tageszeit ein Rezept bisher gegessen wurde. Das ist das einzige
+ * ehrliche Signal dafür, was als Frühstück durchgeht und was nicht — geraten
+ * wird nichts.
+ */
+async function slotHistory() {
+  const rows = await db
+    .select({ slot: mealLogs.slot, recipeId: mealLogs.recipeId, n: sql<number>`count(*)::int` })
+    .from(mealLogs)
+    .where(isNotNull(mealLogs.recipeId))
+    .groupBy(mealLogs.slot, mealLogs.recipeId);
+  const byRecipe = new Map<number, Map<string, number>>();
+  for (const r of rows) {
+    if (r.recipeId == null) continue;
+    const m = byRecipe.get(r.recipeId) ?? new Map<string, number>();
+    m.set(r.slot, (m.get(r.slot) ?? 0) + r.n);
+    byRecipe.set(r.recipeId, m);
+  }
+  return byRecipe;
+}
+
 const SERVING_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5];
 
-/** Die Portionszahl, mit der ein Rezept der Zielkalorienzahl am nächsten kommt. */
-function bestServings(perServing: Macros, kcal: number) {
+/** Kalorien zählen doppelt so schwer wie Protein, beides soll aber passen. */
+const missOf = (m: Macros, servings: number, kcal: number, protein: number) =>
+  Math.abs(m.kcal * servings - kcal) / Math.max(1, kcal) + 0.5 * (Math.abs(m.protein * servings - protein) / Math.max(1, protein));
+
+/** Die Portionszahl, mit der ein Rezept Kalorien und Protein am besten trifft. */
+function bestServings(perServing: Macros, kcal: number, protein: number) {
   let best = SERVING_STEPS[0];
-  for (const s of SERVING_STEPS) if (Math.abs(perServing.kcal * s - kcal) < Math.abs(perServing.kcal * best - kcal)) best = s;
+  for (const s of SERVING_STEPS) if (missOf(perServing, s, kcal, protein) < missOf(perServing, best, kcal, protein)) best = s;
   return best;
 }
 
@@ -162,7 +191,7 @@ function bestServings(perServing: Macros, kcal: number) {
  * Lebensmitteln dosiert.
  */
 export async function buildDayPlan(target: Macros, mealsPerDay = 4): Promise<DayPlan> {
-  const [foods, recipes] = await Promise.all([listFoods(), listRecipes()]);
+  const [foods, recipes, history] = await Promise.all([listFoods(), listRecipes(), slotHistory()]);
   const r = roles(foods);
   const problems: string[] = [];
   const usableRecipes = recipes.filter((x) => x.ingredients > 0 && x.perServing.kcal > 150);
@@ -178,11 +207,18 @@ export async function buildDayPlan(target: Macros, mealsPerDay = 4): Promise<Day
     // Ein Rezept nur, wenn es die Mahlzeit ungefähr füllt und noch nicht dran war.
     const fits = usableRecipes
       .filter((x) => !usedRecipes.has(x.id))
-      .map((x) => ({ x, servings: bestServings(x.perServing, kcal) }))
-      .map((c) => ({ ...c, miss: Math.abs(c.x.perServing.kcal * c.servings - kcal) / kcal }))
+      .map((x) => ({ x, servings: bestServings(x.perServing, kcal, protein) }))
+      .map((c) => {
+        const seen = history.get(c.x.id);
+        const here = seen?.get(part.slot) ?? 0;
+        const elsewhere = [...(seen?.entries() ?? [])].reduce((n, [sl, v]) => n + (sl === part.slot ? 0 : v), 0);
+        // Schon zu dieser Tageszeit gegessen zieht an, nur zu anderen stößt ab.
+        const fit = here > 0 ? -0.25 : elsewhere > 0 ? 0.3 : 0;
+        return { ...c, kcalMiss: Math.abs(c.x.perServing.kcal * c.servings - kcal) / kcal, miss: missOf(c.x.perServing, c.servings, kcal, protein) + fit };
+      })
       .sort((a, b) => a.miss - b.miss)[0];
 
-    if (fits && fits.miss <= 0.25) {
+    if (fits && fits.kcalMiss <= 0.2 && fits.miss <= 0.45) {
       usedRecipes.add(fits.x.id);
       const m = fits.x.perServing;
       const macros: Macros = {
@@ -211,13 +247,16 @@ export async function buildDayPlan(target: Macros, mealsPerDay = 4): Promise<Day
     const { pG, cG } = solve(p, c, side, kcal, protein);
 
     const items: PlanItem[] = [{ name: p.name, grams: pG, macros: scale(p, pG) }];
-    if (cG > 0) items.push({ name: c.name, grams: cG, macros: scale(c, cG) });
+    if (cG >= 20) items.push({ name: c.name, grams: cG, macros: scale(c, cG) });
     if (side) items.push({ name: side.food.name, grams: side.grams, macros: scale(side.food, side.grams) });
 
     meals.push({ slot: part.slot, label: SLOT_LABEL[part.slot], share: part.share, recipe: null, items, macros: sum(items.map((x) => x.macros)), targetKcal: Math.round(kcal) });
   });
 
   if (meals.length < split.length) problems.push("Es fehlt eine Eiweiß- oder Kohlenhydratquelle, deshalb konnten nicht alle Mahlzeiten gefüllt werden.");
+  if (!history.size && meals.some((m) => m.recipe)) {
+    problems.push("Welches Rezept zu welcher Tageszeit passt, weiß der Plan erst, wenn du Rezepte als Mahlzeit einträgst. Bis dahin verteilt er nur nach Nährwerten.");
+  }
   const total = sum(meals.map((m) => m.macros));
   if (meals.length && Math.abs(total.kcal - target.kcal) > target.kcal * 0.1) {
     problems.push("Mit deinen Rezepten und Lebensmitteln lässt sich das Kalorienziel nicht genau treffen. Mehr Auswahl hilft.");
