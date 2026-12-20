@@ -121,7 +121,11 @@ export function WeekGrid({ days, events, firstHour, lastHour, hourPx, nowMin, to
   const height = (lastHour - firstHour) * hourPx;
 
   return (
-    <div ref={gridRef} className="week mobile-hidden section" style={{ ["--hour" as string]: `${hourPx}px` }}>
+    <div
+      ref={gridRef}
+      className={days.length === 1 ? "week week-one section" : "week mobile-hidden section"}
+      style={{ ["--hour" as string]: `${hourPx}px`, ["--cols" as string]: days.length }}
+    >
       <div className="week-corner" />
       {days.map((d) => (
         <div key={d.key} className={`week-head${d.today ? " today" : ""}`}>
