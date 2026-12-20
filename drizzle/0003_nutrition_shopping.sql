@@ -129,4 +129,6 @@ FROM (VALUES
 JOIN "recipes" r ON r.name = v.recipe
 JOIN "foods" f ON f.name = v.food;
 --> statement-breakpoint
+-- Beispielziel, damit die Seite nicht leer startet. Eigene Werte unter Einstellungen
+-- oder über den Rechner unter /einstellungen/rechner setzen.
 INSERT INTO "nutrition_targets" ("valid_from", "kcal", "protein", "fat", "carbs") VALUES ('2000-01-01', 2000, 120, 65, 230);

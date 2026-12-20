@@ -49,18 +49,16 @@ CREATE TABLE "finance_transactions" (
 CREATE INDEX "finance_tx_booked_idx" ON "finance_transactions" USING btree ("booked_on");--> statement-breakpoint
 CREATE INDEX "finance_tx_category_idx" ON "finance_transactions" USING btree ("category");--> statement-breakpoint
 INSERT INTO "finance_incomes" ("name", "amount", "note", "position") VALUES
-  ('Gehalt', 0, 'Beispiel', 1),
-  
-  --> statement-breakpoint
+  ('Gehalt', 0, 'Beispiel — unter Finanzen → Plan anpassen', 1);--> statement-breakpoint
 INSERT INTO "finance_budgets" ("name", "kind", "mode", "value", "target", "note", "position") VALUES
-  ('Miete', 'expense', 'fixed', 0, NULL, 'Beispiel', 1),
-  ('Fixkosten & Abos', 'expense', 'fixed', 0, NULL, 'Beispiel', 2),
-  ('Lebensmittel', 'expense', 'percent', 14, NULL, 'Wocheneinkauf mit Liste', 3),
+  ('Miete', 'expense', 'fixed', 0, NULL, 'Beispiel — eigenen Betrag eintragen', 1),
+  ('Fixkosten & Abos', 'expense', 'fixed', 0, NULL, 'Beispiel — eigenen Betrag eintragen', 2),
+  ('Lebensmittel', 'expense', 'percent', 14, NULL, NULL, 3),
   ('Tanken & Mobilität', 'expense', 'percent', 11, NULL, NULL, 4),
   ('Essen außer Haus', 'expense', 'percent', 7, NULL, 'inkl. Bäcker, Mensa, Lieferdienste, Ausgehen', 5),
   ('Kleidung & Shopping', 'expense', 'percent', 7, NULL, 'inkl. Drogerie und Haushalt', 6),
-  ('Bargeld', 'expense', 'percent', 5, NULL, 'fester Betrag am Monatsanfang', 7),
+  ('Bargeld', 'expense', 'percent', 5, NULL, NULL, 7),
   ('Freizeit & Sonstiges', 'expense', 'percent', 3.5, NULL, NULL, 8),
   ('Notgroschen', 'saving', 'percent', 7, NULL, NULL, 9),
-  ('Investment', 'saving', 'percent', 7, NULL, 'je zur Hälfte Altersvorsorgedepot und ETF-Sparplan', 10),
-  ('Urlaub', 'saving', 'percent', 12, NULL, 'Urlaubs-Unterkonto', 11);
+  ('Investment', 'saving', 'percent', 7, NULL, NULL, 10),
+  ('Urlaub', 'saving', 'percent', 12, NULL, NULL, 11);

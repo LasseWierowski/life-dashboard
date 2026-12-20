@@ -330,6 +330,7 @@ export async function deleteMealLog(actor: Actor, id: number) {
 
 // Ziele
 
+/** Fällt nur, solange niemand eigene Ziele gesetzt hat. Siehe /einstellungen/rechner. */
 export const DEFAULT_TARGET: Macros = { kcal: 2000, protein: 120, fat: 65, carbs: 230 };
 
 const allTargets = () => db.select().from(nutritionTargets).orderBy(desc(nutritionTargets.validFrom));
