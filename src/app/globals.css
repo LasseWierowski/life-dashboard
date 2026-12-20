@@ -1113,3 +1113,91 @@ details summary { cursor: pointer; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) {
   .recap-card { animation: none; }
 }
+
+/* ── Kacheln der Heute-Seite ──────────────────────────────── */
+
+.widgets { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) {
+  .widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .widget-wide { grid-column: 1 / -1; }
+}
+
+/* Der Pfeil in der Kopfzeile spannt sich unsichtbar über die ganze Kachel,
+   deshalb ist sie überall anklickbar. Bedienbares liegt eine Ebene darüber. */
+.widget {
+  position: relative;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  animation: widget-in 320ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+@keyframes widget-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+.widget:hover { border-color: var(--line-strong); }
+.widget:has(.widget-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.widget-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.widget-title { font-size: 14px; font-weight: 500; }
+.widget-link { display: inline-flex; color: var(--muted); transition: color 140ms var(--ease), transform 140ms var(--ease); }
+.widget-link svg { width: 18px; height: 18px; }
+.widget-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.widget:hover .widget-link { color: var(--text); transform: translateX(2px); }
+
+.widget form, .widget button, .widget .over, .widget a:not(.widget-link) { position: relative; z-index: 1; }
+.widget-body > * + * { margin-top: 12px; }
+.widget-lead { font-size: 15px; }
+.widget-rows { display: flex; flex-direction: column; gap: 2px; }
+.widget-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.widget-row.habit.done .row-title { color: var(--muted); }
+
+.habit-week { display: flex; gap: 3px; flex: none; }
+.habit-week i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.habit-week i.on { background: var(--accent); }
+.habit-steps { display: flex; gap: 4px; flex: none; }
+
+/* Vier Ringe: außen Kalorien, nach innen Protein, Kohlenhydrate, Fett. */
+.rings { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.rings-svg { width: 136px; height: 136px; flex: none; }
+.rings-track { fill: none; stroke: var(--line); stroke-width: 9; }
+.rings-value {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  animation: ring-in 760ms var(--ease) both;
+  animation-delay: 120ms;
+}
+@keyframes ring-in {
+  from { stroke-dashoffset: var(--c, 340); }
+  to { stroke-dashoffset: 0; }
+}
+.rings-kcal { stroke: var(--accent); }
+.rings-protein { stroke: var(--plan); }
+.rings-carbs { stroke: color-mix(in oklab, var(--accent) 45%, var(--muted)); }
+.rings-fat { stroke: var(--text-2); }
+.rings-value.over { stroke: var(--neg); }
+
+.rings-key { display: grid; gap: 7px; flex: 0 1 300px; min-width: 190px; }
+.rings-item { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.rings-item dt { display: flex; align-items: center; gap: 7px; color: var(--text-2); }
+.rings-item i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.rings-item.rings-kcal i { background: var(--accent); }
+.rings-item.rings-protein i { background: var(--plan); }
+.rings-item.rings-carbs i { background: color-mix(in oklab, var(--accent) 45%, var(--muted)); }
+.rings-item.rings-fat i { background: var(--text-2); }
+
+/* Anpassen-Ansicht */
+.editor-list { display: flex; flex-direction: column; gap: 2px; }
+.editor-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.editor-row:last-child { border-bottom: 0; }
+.editor-tools { display: flex; gap: 4px; flex: none; }
+/* Ein Wort statt einer Zahl: Mono mit Tabellenziffern sieht hier aus wie Code. */
+.figure-word { font-size: 26px; font-weight: 500; line-height: 1.1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .widget, .rings-value { animation: none; }
+  .widget-link, .widget { transition: none; }
+}

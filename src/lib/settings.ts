@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { settings } from "@/db/schema";
 import { type Actor, audit } from "./services";
+import { cleanWidgets, DEFAULT_WIDGETS } from "./widgets";
 
 const KEY = "app";
 
@@ -49,6 +50,8 @@ export type AppSettings = {
   fatShare: number;
   /** Mahlzeiten am Tag, die der Essensplan verteilt. */
   mealsPerDay: number;
+  /** Die Kacheln der Heute-Seite, in dieser Reihenfolge. Was fehlt, ist ausgeblendet. */
+  widgets: string[];
 };
 
 const DEFAULTS: AppSettings = {
@@ -65,13 +68,15 @@ const DEFAULTS: AppSettings = {
   proteinPerKg: 2,
   fatShare: 0.25,
   mealsPerDay: 4,
+  widgets: DEFAULT_WIDGETS,
 };
 
 export async function getSettings(): Promise<AppSettings> {
   const [row] = await db.select().from(settings).where(eq(settings.key, KEY));
   if (!row) return DEFAULTS;
   try {
-    return { ...DEFAULTS, ...(JSON.parse(row.value) as Partial<AppSettings>) };
+    const saved = JSON.parse(row.value) as Partial<AppSettings>;
+    return { ...DEFAULTS, ...saved, widgets: saved.widgets ? cleanWidgets(saved.widgets) : DEFAULTS.widgets };
   } catch {
     return DEFAULTS;
   }

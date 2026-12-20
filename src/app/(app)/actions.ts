@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { createNote } from "@/lib/knowledge";
 import * as svc from "@/lib/services";
+import { saveSettings } from "@/lib/settings";
 import { addItems } from "@/lib/shopping";
+import { cleanWidgets } from "@/lib/widgets";
 import { optionalDate, parseDateInput, RECURRENCE, type Recurrence } from "@/lib/time";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -131,4 +133,12 @@ export async function setGoalStatusAction(f: FormData) {
   await requireUser();
   await svc.updateGoal("ui", Number(str(f, "id")), { status: str(f, "status") });
   refresh();
+}
+
+/** Die Kacheln der Heute-Seite neu anordnen. */
+export async function saveWidgetsAction(f: FormData) {
+  await requireUser();
+  await saveSettings("ui", { widgets: cleanWidgets(str(f, "widgets").split(",").filter(Boolean)) });
+  refresh();
+  redirect("/");
 }
