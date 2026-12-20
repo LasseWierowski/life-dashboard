@@ -1,8 +1,32 @@
 # Life Dashboard
 
-Persönliches Dashboard (ein Nutzer), mobil zuerst, als PWA installierbar.
+Ein selbst gehostetes Dashboard für das eigene Leben — Aufgaben, Kalender, Ernährung,
+Training, Gewohnheiten, Finanzen, Einkauf und Notizen an einer Stelle. Mobil zuerst,
+als PWA installierbar, deutschsprachig.
 
-Live: https://5-222-94-90.sslip.io
+Der Unterschied zu den üblichen Verdächtigen: **alles ist auch über MCP erreichbar.**
+Hängst du die Instanz an Claude, ChatGPT oder einen anderen Client, liest und schreibt
+das Modell deine echten Daten — 44 Tools für Mahlzeiten, Termine, Gewicht, Budgets und
+Notizen. Dazu ein Telegram-Bot in beide Richtungen, der dich erinnert, bis du abhakst.
+
+[![Lizenz: AGPL v3](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue.svg)](LICENSE)
+
+> **Ein Nutzer, kein Mandantensystem.** Die Datenbank kennt keine Trennung nach Konten:
+> wer angemeldet ist, sieht alles. Betreibe eine Instanz pro Person und teile die
+> Zugangsdaten nicht. Mehrbenutzerfähigkeit steht auf der Liste, ist aber nicht gebaut.
+
+## Funktionen
+
+- **Heute** — frei anordenbare Kacheln, zeigen Essen, Gewohnheiten, Termine, Geld und mehr
+- **Essen** — Lebensmittel (lokal + Open Food Facts per Barcode), Rezepte, Mahlzeiten-Log,
+  Makroziele, Gewichtsverlauf gegen Plan, Wochenplan → Einkaufsliste, Bedarfsrechner
+- **Kalender** — Tag, Woche, Monat; Termine im Raster ziehen und in der Länge ändern
+- **Gewohnheiten** — mit Uhrzeit; ab dann alle 30 Minuten Telegram, bis abgehakt
+- **Finanzen** — Budgets in Prozent oder Euro, CSV-Import, lernende Kategorien,
+  Spartöpfe, Abos, Reisen, Aktien-Watchlist, optional Banksync über PSD2
+- **Wissen** — Notizen und Dateien, Text wird extrahiert, Suche per Volltext und Semantik
+- **Rückblick** — Monatsrückblick als Kartenstapel, dazu Wochen- und Monatsnachricht
+- **MCP** — 44 Tools, OAuth 2.1 oder statisches Bearer-Token
 
 ## Architektur
 
@@ -60,13 +84,55 @@ scripts/            migrate, create-user, create-token, telegram, worker (im Ima
 ops/                deploy.sh, telegram-setup.sh, Backup-Script + systemd-Timer
 ```
 
+## Selbst hosten
+
+Du brauchst einen Linux-Server mit Docker, eine Domain, die darauf zeigt, und offene
+Ports 80 und 443. Ohne eigene Domain reicht [sslip.io](https://sslip.io): bei der IP
+`203.0.113.7` ist das `203-0-113-7.sslip.io`.
+
+```bash
+git clone https://github.com/LasseWierowski/life-dashboard.git /opt/life-dashboard
+cd /opt/life-dashboard
+cp .env.example .env
+chmod 600 .env
+```
+
+In der `.env` mindestens `DATABASE_URL`, `POSTGRES_PASSWORD` und `DOMAIN` setzen. Im
+Compose-Netz heißt der Datenbank-Host `db`:
+
+```
+DATABASE_URL=postgres://life:DEIN_PASSWORT@db:5432/life
+POSTGRES_PASSWORD=DEIN_PASSWORT
+DOMAIN=deine-domain.de
+```
+
+Starten — die Migrationen laufen beim Start des `app`-Containers von allein:
+
+```bash
+docker compose up -d --build
+```
+
+Dann den einen Nutzer anlegen. Das Kommando gibt Passwort und TOTP-Geheimnis als JSON
+aus; speichere es direkt in eine Datei und lass es nicht im Terminal-Verlauf stehen:
+
+```bash
+docker compose exec -T app node scripts/create-user.mjs <benutzername> > zugangsdaten.json
+```
+
+Die Ausgabe enthält eine `otpauth://`-URI für deine Authenticator-App. Danach anmelden
+unter `https://deine-domain.de` mit Benutzername, Passwort und 6-stelligem Code.
+
+Optional, aber lohnend: Telegram für Erinnerungen und den Coach (Abschnitt unten), einen
+Mistral-Schlüssel für semantische Suche und OCR, und einen Anthropic-Schlüssel für den
+Agenten. Ohne diese Schlüssel läuft alles andere normal weiter.
+
 ## Lokal entwickeln
 
 ```bash
 npm install
 cp .env.example .env.local   # DATABASE_URL auf eine lokale Postgres-Instanz mit pgvector setzen
 npm run db:migrate
-npm run create-user -- lasse > .credentials/lokal.json
+npm run create-user -- <benutzername> > .credentials/lokal.json
 npm run dev
 ```
 
@@ -74,8 +140,10 @@ Schema ändern: `src/db/schema.ts` bearbeiten, dann `npm run db:generate`.
 
 ## Deploy
 
-Server: `ssh life-dashboard` (Hetzner, Ubuntu 26.04), App liegt in `/opt/life-dashboard`.
-Die `.env` existiert nur auf dem Server (chmod 600) und wird beim rsync nicht überschrieben.
+Gedacht für einen kleinen Linux-Server (getestet auf Ubuntu mit 2 GB RAM und Swap).
+`ops/deploy.sh` erwartet einen SSH-Eintrag namens `life-dashboard` in `~/.ssh/config`
+und die App unter `/opt/life-dashboard`. Die `.env` liegt nur auf dem Server (chmod 600)
+und wird beim rsync nicht überschrieben.
 
 ```bash
 ./ops/deploy.sh   # rsync + docker compose up -d --build
@@ -84,13 +152,13 @@ Die `.env` existiert nur auf dem Server (chmod 600) und wird beim rsync nicht ü
 Nutzer anlegen bzw. Passwort + TOTP neu setzen (Ausgabe ist JSON mit Zugangsdaten → direkt in eine Datei):
 
 ```bash
-ssh life-dashboard 'cd /opt/life-dashboard && docker compose exec -T app node scripts/create-user.mjs lasse --reset' > .credentials/lasse.json
+ssh life-dashboard 'cd /opt/life-dashboard && docker compose exec -T app node scripts/create-user.mjs <benutzername> --reset' > .credentials/<benutzername>.json
 ```
 
 ## MCP verbinden
 
 **claude.ai (Custom Connector, OAuth):** Einstellungen → Connectors → „Custom Connector hinzufügen“,
-URL `https://5-222-94-90.sslip.io/mcp`, Client-ID/Secret leer lassen. claude.ai registriert sich selbst (DCR),
+URL `https://<deine-domain>/mcp`, Client-ID/Secret leer lassen. claude.ai registriert sich selbst (DCR),
 danach öffnet sich die Zustimmungsseite (Login mit Passwort + 2FA, dann „Erlauben“).
 Access-Tokens gelten 1 h, Refresh-Tokens 60 Tage (rotierend). Widerrufen: Connector in claude.ai entfernen
 oder in der DB `UPDATE api_tokens SET revoked_at = now() WHERE client_id = '…'`.
@@ -98,8 +166,8 @@ oder in der DB `UPDATE api_tokens SET revoked_at = now() WHERE client_id = '…'
 **Claude Code / Desktop (statisches Token):**
 
 ```bash
-claude mcp add --transport http --scope user life-dashboard https://5-222-94-90.sslip.io/mcp \
-  --header "Authorization: Bearer $(cat ~/dev/life-dashboard/.credentials/mcp-token.txt)"
+claude mcp add --transport http --scope user life-dashboard https://<deine-domain>/mcp \
+  --header "Authorization: Bearer $(cat ./.credentials/mcp-token.txt)"
 ```
 
 Token erzeugen/widerrufen:
@@ -158,7 +226,7 @@ Testnachricht: `docker compose exec worker node scripts/telegram.mjs test`. Alle
 - `ops/backup.sh` → `pg_dump -Fc -Z 9` nach `/var/backups/life-dashboard/life-<datum>.dump`, 14 Tage Aufbewahrung.
 - systemd-Timer `life-dashboard-backup.timer`, täglich ca. 03:30 UTC.
 - Manuell: `ssh life-dashboard systemctl start life-dashboard-backup.service`
-- Noch **kein Offsite-Backup**.
+- Ein Offsite-Backup ist **nicht** eingerichtet. Richte eines ein, bevor dir die Daten wichtig werden.
 
 Restore in die laufende DB (überschreibt Daten!):
 
@@ -181,7 +249,7 @@ docker exec restore-test psql -U postgres -d restored -c '\dt'
 docker stop restore-test
 ```
 
-## Server-Härtung (Stand Phase 1)
+## Server-Härtung (Empfehlung)
 
 - SSH nur per Key (`PasswordAuthentication no`, `PermitRootLogin prohibit-password`) in `/etc/ssh/sshd_config.d/10-hardening.conf`
 - ufw: nur 22, 80, 443 eingehend
@@ -192,9 +260,12 @@ docker stop restore-test
 ## Ernährung
 
 - Nährwerte je 100 g in `foods`; geloggte Mahlzeiten speichern ihre Nährwerte fest (`meal_logs`), spätere Änderungen an Lebensmitteln/Rezepten ändern alte Tage nicht.
-- Ziele in `nutrition_targets` mit `valid_from` (Start: 2.800 kcal, 144 g Protein, 75 g Fett, 385 g KH – Fett/KH sind Annahmen).
-- Gewichtsplan in `settings.weight_plan` (Start 71 kg am 01.11.2026, Ziel 80 kg, +1,3 kg/Monat), auf der Essen-Seite unter „Ziele“ änderbar.
-- Startdaten (15 Grundnahrungsmittel, 3 Rezepte) kommen aus der Migration `0003`.
+- Ziele in `nutrition_targets` mit `valid_from`; alte Tage behalten ihr damaliges Ziel.
+- Gewichtsplan in `settings.weight_plan` (Startgewicht, Ziel, kg pro Monat), unter
+  Einstellungen änderbar. Der Rechner unter `/einstellungen/rechner` leitet Bedarf und
+  Makros aus Größe, Alter, Aktivität und Ziel ab und baut daraus einen Tagesplan.
+- Die Migration `0003` legt 15 Grundnahrungsmittel und 3 Rezepte als Startpunkt an —
+  gedacht zum Ersetzen, nicht als Empfehlung.
 
 ## Wissen
 
@@ -212,12 +283,6 @@ docker stop restore-test
 - Ab 1024 px: feste Seitenleiste, Kopfzeile mit Schnellerfassung (Aufgabe/Einkauf/Notiz) und Suche (Cmd/Ctrl+K), Raster bis 1400 px.
 - Jeder Bereich hat eine Akzentfarbe (`--c-tasks`, `--c-cal`, … in `globals.css`, hell und dunkel), Icons aus `lucide-react`.
 - Bilder: Rezeptfotos und Open-Food-Facts-Produktbilder werden als WebP im Volume gespeichert (`/api/images/…`, nur angemeldet).
-
-## Testumgebung
-
-Auf dem Server läuft bei Bedarf eine getrennte Kopie (eigene DB, nur `127.0.0.1:3100`):
-`/opt/ld-preview` mit `docker compose -p ldpreview -f docker-compose.yml -f /opt/ld-preview-override.yml up -d --build`.
-Browser-Tests laufen im Playwright-Container (`/opt/ld-e2e/e2e.mjs`) mit einem Testnutzer dieser Kopie.
 
 ## Finanzen
 
@@ -247,3 +312,19 @@ Danach unter Finanzen → Bank verbinden. Die Freigabe gilt bis zu 180 Tage.
 - **Alert-Engine** (`src/lib/alerts.ts`): 16 eingebaute Regeln (Budget, Kontostand, Gehalt, Sparen, Ausreißer, neue Abos, Bargeld, Bankfreigabe, Monatsbericht, Reisen, Kategorien, Gewicht, gestern nichts geloggt, Trainingspause, Kursbewegung, Kursziel). Läuft stündlich, jede Meldung genau einmal (Dedupe), mehrere werden gebündelt. An/aus und Schwellen unter /alerts.
 - **KI-Agent** (`src/lib/agent.ts`): Claude, wenn `ANTHROPIC_API_KEY` gesetzt ist (Modell `claude-opus-5-5`, änderbar mit `AGENT_MODEL`, Server-Fallback bei Ablehnungen aktiv), sonst Mistral mit `MISTRAL_API_KEY` (`mistral-medium-latest`). `AGENT_PROVIDER=mistral|off` erzwingt eine Wahl, `AGENT_DAILY_LIMIT` (Standard 60) begrenzt Anfragen pro Tag. Der Agent nutzt alle MCP-Tools in-process: Lesen sowie Essen, Gewicht, Gewohnheiten, Bargeld und Training loggen laufen direkt, alles andere kommt als Ja/Nein-Button.
 - **Neu im Dashboard:** /training (PPL-Training mit Zielgewichten), /gewohnheiten, /einstellungen, /rueckblick, /alerts, /essen/woche (Wochenplan → Einkaufsliste), Finanzen-Reiter Reisen, Abos, Bargeld, Aktien (Kurse von Yahoo Finance ohne Schlüssel, werktags stündlich), PayPal-CSV-Zuordnung unter Umsätze, Geld- und Fitness-Karte auf Heute.
+
+## Mitwirken
+
+Fehlerberichte und Pull Requests sind willkommen. Die Oberfläche, die Kommentare im Code
+und die Commit-Nachrichten sind auf Deutsch — bleib bitte dabei, damit es einheitlich
+bleibt. Vor dem Abschicken sollten `npm run build`, `npx tsc --noEmit` und
+`npx eslint src --max-warnings=0` sauber durchlaufen.
+
+Es gibt keine Formatierungskonfiguration; `prettier` würde den Stil zerlegen. Orientiere
+dich an den Dateien drumherum.
+
+## Lizenz
+
+[AGPL-3.0](LICENSE). Kurz: Du darfst das Projekt nutzen, ändern und selbst hosten. Wenn du
+es anderen als Dienst über ein Netzwerk anbietest, musst du deinen geänderten Quelltext
+unter derselben Lizenz zugänglich machen.
