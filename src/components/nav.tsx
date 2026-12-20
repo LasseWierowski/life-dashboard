@@ -8,8 +8,11 @@ import { logout } from "@/app/login/actions";
 import { AREAS } from "./areas";
 import { openSearch } from "./command-palette";
 
-// Mobil passen fünf Bereiche in die Leiste, der Rest liegt unter „Mehr“.
-const MOBILE_TABS = 5;
+/**
+ * Mobil liegt „Heute“ in der Mitte und steht erhöht; links und rechts je ein
+ * Bereich, ganz rechts „Mehr“. Alles Übrige liegt unter „Mehr“.
+ */
+const MOBILE_SLOTS: Record<string, number> = { "/aufgaben": 1, "/kalender": 2, "/": 3, "/essen": 4 };
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/"));
 
@@ -25,7 +28,7 @@ function Mark() {
 export function Nav() {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
-  const extra = AREAS.slice(MOBILE_TABS);
+  const extra = AREAS.filter((a) => MOBILE_SLOTS[a.href] == null);
   const extraActive = extra.some((t) => isActive(pathname, t.href));
 
   return (
@@ -37,7 +40,12 @@ export function Nav() {
       {AREAS.map(({ href, label, group, Icon }, i) => (
         <Fragment key={href}>
           {AREAS[i - 1]?.group !== group && <span className="nav-group-label">{group}</span>}
-          <Link href={href} className={`nav-link${i >= MOBILE_TABS ? " nav-extra" : ""}`} aria-current={isActive(pathname, href) ? "page" : undefined}>
+          <Link
+            href={href}
+            className={`nav-link${MOBILE_SLOTS[href] == null ? " nav-extra" : ""}${href === "/" ? " nav-home" : ""}`}
+            style={{ ["--order" as string]: MOBILE_SLOTS[href] }}
+            aria-current={isActive(pathname, href) ? "page" : undefined}
+          >
             <Icon aria-hidden />
             <span>{label}</span>
           </Link>

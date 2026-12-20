@@ -21,6 +21,7 @@ export function KcalRing({ eaten, target }: { eaten: number; target: number }) {
         r={r}
         className={over ? "ring-value over" : "ring-value"}
         strokeDasharray={`${share * c} ${c}`}
+        style={{ ["--c" as string]: c }}
         transform="rotate(-90 60 60)"
       />
       <text x="60" y="58" textAnchor="middle" className="ring-num">

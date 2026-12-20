@@ -6,11 +6,10 @@ import { logSuggestionAction } from "@/app/(app)/essen/actions";
 import { habitStepAction } from "@/app/(app)/gewohnheiten/actions";
 import { EventRow } from "@/components/events";
 import { EmptyState } from "@/components/illustrations";
-import { WeightPlanChart } from "@/components/nutrition";
+import { KcalRing, MacroBars, WeightPlanChart } from "@/components/nutrition";
 import { TaskRow } from "@/components/tasks";
 import * as fin from "@/lib/finance";
 import * as fit from "@/lib/fitness";
-import type { Macros } from "@/lib/nutrition";
 import { todayCard, weightHistory } from "@/lib/nutrition";
 import { listGoals, todayOverview } from "@/lib/services";
 import { latestList } from "@/lib/shopping";
@@ -40,67 +39,21 @@ export function Widget({ def, index, children }: { def: WidgetDef; index: number
   );
 }
 
-const RINGS: { key: keyof Macros; label: string; short: string }[] = [
-  { key: "kcal", label: "Kalorien", short: "kcal" },
-  { key: "protein", label: "Protein", short: "P" },
-  { key: "carbs", label: "Kohlenhydrate", short: "K" },
-  { key: "fat", label: "Fett", short: "F" },
-];
-
-/** Vier Ringe ineinander: außen die Kalorien, innen Protein, Kohlenhydrate, Fett. */
-export function MacroRings({ totals, target }: { totals: Macros; target: Macros }) {
-  const radii = [52, 40, 28, 16];
-  return (
-    <div className="rings">
-      <svg viewBox="0 0 120 120" className="rings-svg" role="img" aria-label={`${fmt(totals.kcal)} von ${fmt(target.kcal)} kcal`}>
-        {RINGS.map((r, i) => {
-          const rad = radii[i];
-          const c = 2 * Math.PI * rad;
-          const share = target[r.key] > 0 ? Math.min(1, totals[r.key] / target[r.key]) : 0;
-          const over = target[r.key] > 0 && totals[r.key] > target[r.key] * 1.05;
-          return (
-            <g key={r.key}>
-              <circle cx="60" cy="60" r={rad} className="rings-track" />
-              <circle
-                cx="60"
-                cy="60"
-                r={rad}
-                className={`rings-value rings-${r.key}${over ? " over" : ""}`}
-                strokeDasharray={`${share * c} ${c}`}
-                style={{ ["--c" as string]: c }}
-                transform="rotate(-90 60 60)"
-              />
-            </g>
-          );
-        })}
-      </svg>
-      <dl className="rings-key">
-        {RINGS.map((r) => (
-          <div key={r.key} className={`rings-item rings-${r.key}`}>
-            <dt>
-              <i aria-hidden />
-              {r.label}
-            </dt>
-            <dd className="num">
-              {fmt(Math.round(totals[r.key]))} <span className="muted">/ {fmt(Math.round(target[r.key]))}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
 async function FoodWidget() {
   const card = await todayCard();
   const { totals, target, remaining } = card.day;
   const done = remaining.kcal === 0 && remaining.protein === 0;
   return (
     <>
-      <MacroRings totals={totals} target={target} />
-      <p className="widget-lead">
-        {done ? "Ziel erreicht." : <>Noch <b>{fmt(remaining.kcal)} kcal</b> und <b>{fmt(Math.round(remaining.protein))} g Protein</b>.</>}
-      </p>
+      <div className="food-widget">
+        <KcalRing eaten={totals.kcal} target={target.kcal} />
+        <div className="food-widget-main">
+          <p className="widget-lead">
+            {done ? "Ziel erreicht." : <>Noch <b>{fmt(remaining.kcal)} kcal</b> und <b>{fmt(Math.round(remaining.protein))} g Protein</b>.</>}
+          </p>
+          <MacroBars totals={totals} target={target} />
+        </div>
+      </div>
       {card.suggestions.length > 0 && (
         <ul className="widget-rows">
           {card.suggestions.slice(0, 3).map((s) => (
